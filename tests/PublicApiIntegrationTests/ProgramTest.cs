@@ -20,7 +20,11 @@ public class ProgramTest
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
     {
-        _application = new WebApplicationFactory<Program>();
-
+        // The host refuses to start without Maxio settings; these tests never call Maxio, so inert placeholders suffice.
+        _application = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Maxio:ApiKey", "test-placeholder");
+            builder.UseSetting("Maxio:Subdomain", "test-placeholder");
+        });
     }
 }
