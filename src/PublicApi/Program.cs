@@ -13,11 +13,17 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
+using System.Net.Http;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -48,6 +54,39 @@ builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
+
+// Maxio billing. Settings come from the "Maxio" configuration section (user-secrets / environment); the host
+// refuses to start when they are missing or invalid.
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.CONFIG_NAME).Get<MaxioSettings>() ?? new MaxioSettings();
+maxioSettings.Validate();
+const string MAXIO_HTTP_CLIENT = "Maxio";
+builder.Services.AddHttpClient(MAXIO_HTTP_CLIENT)
+    .ConfigureHttpClient(c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+// The options are built once, when the client is first resolved: a rotated key needs a restart.
+builder.Services.AddSingleton(sp =>
+{
+    var options = new MaxioAdvancedBillingClientOptions
+    {
+        Environment = maxioSettings.IsEu ? ServerEnvironment.Eu : ServerEnvironment.Us,
+        BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" },
+        Timeout = TimeSpan.FromSeconds(30), // per attempt; the whole call is bounded in BillingService
+        Logging = new LoggingOptions { LoggerFactory = sp.GetRequiredService<ILoggerFactory>() },
+    };
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        // optional override, used verbatim as the API's base address
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+    }
+    else
+    {
+        options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+        options.Server.Production.Eu.Site = maxioSettings.Subdomain!;
+    }
+    return new MaxioAdvancedBillingClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(MAXIO_HTTP_CLIENT), options);
+});
+builder.Services.AddScoped<BillingService>();
 
 builder.Services.AddMemoryCache();
 
