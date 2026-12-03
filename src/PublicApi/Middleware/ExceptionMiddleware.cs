@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Studio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -32,7 +33,26 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is StudioException studio)
+        {
+            context.Response.StatusCode = studio.Status;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = studio.Status,
+                Message = studio.Message
+            }.ToString());
+        }
+        else if (exception is OperationCanceledException && !context.RequestAborted.IsCancellationRequested)
+        {
+            // the endpoint's own time budget ran out
+            context.Response.StatusCode = (int)HttpStatusCode.GatewayTimeout;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "the studio did not answer in time"
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
