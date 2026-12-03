@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Servers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +54,25 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody). Settings come from the "Mindbody:" configuration section only.
+builder.Services.AddSingleton(sp => MindbodySettings.Load(sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    var mindbody = MindbodySettings.Load(builder.Configuration);
+    options.ApiKey = mindbody.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(8); // per attempt; each request is also bounded as a whole
+    if (!string.IsNullOrWhiteSpace(mindbody.BaseUrl))
+    {
+        options.Server.Default.Production.BaseUrl = mindbody.BaseUrl;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5), // the client lives for the life of the process
+});
+builder.Services.AddSingleton<MindbodyStaffTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -125,6 +148,10 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 app.Logger.LogInformation("PublicApi App created...");
+
+// Refuse to start when the studio settings are missing or blank, rather than failing on the first booking.
+app.Services.GetRequiredService<MindbodySettings>();
+app.Services.GetRequiredService<MindbodyPublicApiClient>();
 
 app.Logger.LogInformation("Seeding Database...");
 
