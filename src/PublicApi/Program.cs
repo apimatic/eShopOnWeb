@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +53,32 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Mindbody: settings are read once at startup and the host refuses to start when one is missing.
+builder.Configuration.AddEnvironmentVariables();
+var mindbodySettings = MindbodySettings.ReadAndValidate(builder.Configuration);
+builder.Services.AddSingleton(mindbodySettings);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    // The key is asked of configuration on every request, so a rotated key needs no restart.
+    options.ApiKeyProvider = _ => new System.Threading.Tasks.ValueTask<string?>(builder.Configuration["Mindbody:ApiKey"]);
+    options.Timeout = TimeSpan.FromSeconds(8); // per attempt; the endpoints bound the whole call at 25 s
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 2 };
+    // Never log request bodies (client details, passwords) and never let MINDBODY_PUBLIC_API_LOG arm body logging.
+    options.Logging = new MindbodyPublicApi.Core.Configuration.LoggingOptions
+    {
+        LogRequestBody = false,
+        LoggerFactory = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance,
+    };
+    if (!string.IsNullOrWhiteSpace(mindbodySettings.BaseUrl))
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl; // verbatim override
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<StaffTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioSiteContext>();
+builder.Services.AddScoped<StudioReadService>();
+builder.Services.AddScoped<StudioBookingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
