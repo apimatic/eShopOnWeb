@@ -14,6 +14,11 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using Microsoft.Extensions.Options;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -121,6 +126,29 @@ builder.Services.AddSwaggerGen(c =>
                     }
             });
 });
+
+// Studio (Mindbody) integration. Settings come only from the `Mindbody:` section (user-secrets, environment, ...).
+builder.Services.AddOptions<MindbodyOptions>()
+    .Bind(builder.Configuration.GetSection(MindbodyOptions.SECTION))
+    .Validate(MindbodyOptions.IsValid, "Mindbody:ApiKey, Mindbody:SiteId, Mindbody:Username and Mindbody:Password must all be set.")
+    .ValidateOnStart();
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        // Runs once, when the client is first resolved; a rotated secret takes effect after a restart.
+        var mindbody = builder.Configuration.GetSection(MindbodyOptions.SECTION).Get<MindbodyOptions>() ?? new MindbodyOptions();
+        options.ApiKey = mindbody.ApiKey;
+        if (!string.IsNullOrWhiteSpace(mindbody.BaseUrl))
+            options.Server.Default.Production.BaseUrl = mindbody.BaseUrl; // used verbatim
+        options.Timeout = TimeSpan.FromSeconds(10); // per attempt; each request is also bounded as a whole
+        options.Retry = new RetryOptions { MaxRetries = 1 }; // the SDK only resends GET/DELETE/PUT/HEAD/OPTIONS, never a POST
+        options.Logging = new LoggingOptions { LogRequestBody = false };
+    })
+    .AddHttpMessageHandler(() => new MindbodyDateTimeHandler())
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<StaffTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<SiteClock>();
+builder.Services.AddScoped<StudioService>();
 
 var app = builder.Build();
 
