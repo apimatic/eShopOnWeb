@@ -51,6 +51,21 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
+// Studio bookings (Mindbody). The host refuses to start when a setting is missing or blank.
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Microsoft.eShopWeb.PublicApi.Studio.MindbodySettings>,
+    Microsoft.eShopWeb.PublicApi.Studio.MindbodySettingsValidator>();
+builder.Services.AddOptions<Microsoft.eShopWeb.PublicApi.Studio.MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(Microsoft.eShopWeb.PublicApi.Studio.MindbodySettings.SECTION))
+    .ValidateOnStart();
+builder.Services.AddHttpClient(Microsoft.eShopWeb.PublicApi.Studio.MindbodyGateway.HttpClientName,
+        c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.Studio.MindbodyGateway>();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Studio.StudioService>();
+
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
