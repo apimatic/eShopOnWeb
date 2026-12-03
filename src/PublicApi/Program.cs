@@ -14,6 +14,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using Microsoft.Extensions.Options;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Servers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +88,30 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Studio bookings (Mindbody). Settings come from the "Mindbody:" section; the host refuses to start when a credential is missing.
+var studioSettings = builder.Configuration.GetSection(StudioSettings.CONFIG_NAME).Get<StudioSettings>() ?? new StudioSettings();
+studioSettings.Validate();
+builder.Services.Configure<StudioSettings>(builder.Configuration.GetSection(StudioSettings.CONFIG_NAME));
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        options.ApiKey = studioSettings.ApiKey;
+        options.Environment = ServerEnvironment.Production;
+        options.Timeout = TimeSpan.FromSeconds(studioSettings.AttemptTimeoutSeconds);   // per attempt
+        if (!string.IsNullOrWhiteSpace(studioSettings.BaseUrl))
+        {
+            options.Server.Default.Production.BaseUrl = studioSettings.BaseUrl;   // used verbatim
+        }
+        // request bodies carry personal data and the staff password: never log them
+        options.Logging = options.Logging with { LogRequestBody = false, LogRequestHeaders = false, LogResponseHeaders = false };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddScoped<StudioService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
