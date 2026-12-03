@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -18,6 +18,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using MindbodyPublicApi;
+using System.Threading.Tasks;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -50,6 +53,31 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- Mindbody studio integration -------------------------------------------------------------------------
+builder.Services.AddSingleton<IValidateOptions<Microsoft.eShopWeb.PublicApi.StudioEndpoints.MindbodySettings>,
+    Microsoft.eShopWeb.PublicApi.StudioEndpoints.MindbodySettingsValidator>();
+builder.Services.AddOptions<Microsoft.eShopWeb.PublicApi.StudioEndpoints.MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(Microsoft.eShopWeb.PublicApi.StudioEndpoints.MindbodySettings.SectionName))
+    .ValidateOnStart(); // the host refuses to start when a Mindbody setting is missing or blank
+var mindbodyBaseUrl = builder.Configuration["Mindbody:BaseUrl"];
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    // ApiKey is read from configuration on every request, so a rotated key needs no restart.
+    options.ApiKeyProvider = _ => new ValueTask<string?>(builder.Configuration["Mindbody:ApiKey"]);
+    options.Timeout = TimeSpan.FromSeconds(8); // per attempt; the whole request is bounded by MindbodyAccess.Budget
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 1 };
+    if (!string.IsNullOrWhiteSpace(mindbodyBaseUrl))
+        options.Server.Default.Production.BaseUrl = mindbodyBaseUrl; // used verbatim
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.StudioEndpoints.MindbodyAccess>();
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.StudioEndpoints.StudioStore>();
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.StudioEndpoints.ClaimRunner>();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.StudioEndpoints.StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
