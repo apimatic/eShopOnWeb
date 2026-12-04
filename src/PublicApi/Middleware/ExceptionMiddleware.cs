@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
@@ -34,14 +34,28 @@ public class ExceptionMiddleware
 
         if (exception is DuplicateException duplicationException)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
+            await WriteAsync(context, HttpStatusCode.Conflict, duplicationException.Message);
         }
-        else
+        else if (exception is NotFoundException notFound)
+        {
+            await WriteAsync(context, HttpStatusCode.NotFound, notFound.Message);
+        }
+        else if (exception is RequestValidationException invalid)
+        {
+            await WriteAsync(context, HttpStatusCode.BadRequest, invalid.Message);
+        }
+        else if (exception is ConflictException conflict)
+        {
+            await WriteAsync(context, HttpStatusCode.Conflict, conflict.Message);
+        }
+        else if (exception is UnprocessableException unprocessable)
+        {
+            await WriteAsync(context, HttpStatusCode.UnprocessableEntity, unprocessable.Message);
+        }
+        else if (exception is BillingUnavailableException unavailable)
+        {
+            await WriteAsync(context, HttpStatusCode.ServiceUnavailable, unavailable.Message);
+        }        else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -50,5 +64,15 @@ public class ExceptionMiddleware
                 Message = exception.Message
             }.ToString());
         }
+    }
+
+    private static async Task WriteAsync(HttpContext context, HttpStatusCode status, string message)
+    {
+        context.Response.StatusCode = (int)status;
+        await context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
