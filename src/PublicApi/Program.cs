@@ -14,12 +14,15 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
+using MindbodyPublicApi;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
@@ -30,6 +33,8 @@ builder.Services.AddEndpoints();
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
+// a refused duplicate claim (primary key) is an expected outcome of StudioStore, not an error
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Update", LogLevel.None);
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
@@ -50,6 +55,29 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody). Credentials come from the Mindbody: section (user-secrets in development);
+// the host refuses to start when one of them is missing or blank.
+var mindbodySection = builder.Configuration.GetSection(MindbodySettings.SECTION);
+var mindbodySettings = mindbodySection.Get<MindbodySettings>() ?? new MindbodySettings();
+mindbodySettings.Validate();
+builder.Services.Configure<MindbodySettings>(mindbodySection);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbodySettings.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(8);            // per attempt; the whole request is bounded by StudioService.Budget
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 2 };   // reads only: writes pass MaxRetries = 0
+    if (!string.IsNullOrWhiteSpace(mindbodySettings.BaseUrl))
+    {
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioStore>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
