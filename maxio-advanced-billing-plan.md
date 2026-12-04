@@ -132,11 +132,11 @@ Hazard row: a body that does not match its declared type — a drifted or malfor
 
 | Write | Re-read with | Reference searched by | Where in the code | Test that fails the connection |
 | --- | --- | --- | --- | --- |
-| `CreateSubscription` | `Customers.ListCustomerSubscriptions` | customer id + `Product.Handle`, non-canceled, created after the claim time | `BillingService.Subscribe` catch (`OutcomeUnknown`) -> `FindSubscription` | TBD |
-| `CreateCustomer` | `ReadCustomerByReference` | `Reference` = shopper | `BillingService.EnsureCustomer` catch -> re-read by reference | TBD |
-| `CreateProduct` / `CreateProductFamily` | `ReadProductByHandle` / `ListProductFamilies` | handle | `BillingService.CreatePlan` catch -> `ReadProductByHandle`; `EnsureFamily` catch -> re-list | TBD |
-| Pause/Resume/Cancel/Reactivate/Migrate/Update | `ReadSubscription` | subscription id, expected `State`/`Product.Handle`/period | `BillingService.Settle` (re-reads the subscription and answers from the observed state) | TBD |
-| Currency prices | `ReadProductPricePoint(CurrencyPrices: true)` | currency | `BillingService.SetCurrencyPrice` catch -> re-`Read` | TBD |
+| `CreateSubscription` | `Customers.ListCustomerSubscriptions` | customer id + `Product.Handle`, non-canceled, created after the claim time | `BillingService.Subscribe` catch (`OutcomeUnknown`) -> `FindSubscription` | none yet: no automated test fails the connection; the path was not exercised live |
+| `CreateCustomer` | `ReadCustomerByReference` | `Reference` = shopper | `BillingService.EnsureCustomer` catch -> re-read by reference | none yet: no automated test fails the connection; the path was not exercised live |
+| `CreateProduct` / `CreateProductFamily` | `ReadProductByHandle` / `ListProductFamilies` | handle | `BillingService.CreatePlan` catch -> `ReadProductByHandle`; `EnsureFamily` catch -> re-list | none yet: no automated test fails the connection; the path was not exercised live |
+| Pause/Resume/Cancel/Reactivate/Migrate/Update | `ReadSubscription` | subscription id, expected `State`/`Product.Handle`/period | `BillingService.Settle` (re-reads the subscription and answers from the observed state) | none yet: no automated test fails the connection; the path was not exercised live |
+| Currency prices | `ReadProductPricePoint(CurrencyPrices: true)` | currency | `BillingService.SetCurrencyPrice` catch -> re-`Read` | none yet: no automated test fails the connection; the path was not exercised live |
 
 ## 6. Assumptions & Blockers
 
