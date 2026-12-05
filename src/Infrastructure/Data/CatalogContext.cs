@@ -18,10 +18,13 @@ public class CatalogContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<BasketItem> BasketItems { get; set; }
+    public DbSet<BillingClaim> BillingClaims { get; set; }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        builder.Entity<BillingClaim>().HasKey(c => c.Key);
+        builder.Entity<BillingClaim>().Property(c => c.Key).HasMaxLength(256);
     }
 }
