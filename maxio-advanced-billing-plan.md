@@ -50,7 +50,7 @@ Endpoint contract (app side; routes from the task). Every non-2xx the app produc
 | 9 | POST /api/admin/plans/{planId}/currency-prices `{currency, price}` | `Administrators` | 201 | 404 plan not offered; 422 currency not defined at site / price not representable; 409 already priced |
 | 10 | PUT /api/admin/subscriptions/{id}/next-billing-date `{date}` | `Administrators` | 200 DTO | 400 bad/past date; 404; 409 state not billable |
 
-`brand` in #8: YOUR CALL — accepted as the catalog brand NAME (case-insensitive exact match to `CatalogBrand.Brand`), `brandId` (int) also accepted; exactly one required; anything not matching a catalog brand is refused before any Maxio call. `monthlyPrice` is a decimal in the site's primary currency, >0, at most 2 decimals → `price_in_cents`.
+`brand` in #8: DECIDED (`BillingService.CreatePlan`) — accepted as the catalog brand NAME (case-insensitive exact match to `CatalogBrand.Brand`), `brandId` (int) also accepted; exactly one required; anything not matching a catalog brand is refused before any Maxio call. `monthlyPrice` is a decimal in the site's primary currency, >0, at most 2 decimals → `price_in_cents`.
 
 ## 2. CONTRACT SHEET
 
