@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>		
 		<RootNamespace>Microsoft.eShopWeb.Infrastructure</RootNamespace>
@@ -14,6 +14,8 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+		<!-- Local reference to the SDK that ships in the mindbody plugin (not on NuGet). Re-point it if the plugin is installed elsewhere. -->
+		<ProjectReference Include="..\..\..\marketplace\plugins\mindbody\sdk\dotnet\src\MindbodyPublicApi\MindbodyPublicApi.csproj" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
