@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading.Tasks;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -14,11 +15,15 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
@@ -44,6 +49,32 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+// Studio bookings (Mindbody). The host refuses to start when a credential is missing or blank.
+builder.Services.AddSingleton<IValidateOptions<MindbodySettings>, MindbodySettingsValidator>();
+builder.Services.AddOptions<MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(MindbodySettings.CONFIG_NAME))
+    .ValidateOnStart();
+builder.Services.Configure<StudioOptions>(builder.Configuration.GetSection(StudioOptions.CONFIG_NAME));
+var studioOptions = builder.Configuration.GetSection(StudioOptions.CONFIG_NAME).Get<StudioOptions>() ?? new StudioOptions();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        // The key is read on every request, so a rotated key is picked up without a restart.
+        options.ApiKeyProvider = _ => new ValueTask<string?>(
+            string.IsNullOrWhiteSpace(builder.Configuration["Mindbody:ApiKey"]) ? null : builder.Configuration["Mindbody:ApiKey"]);
+        options.Timeout = TimeSpan.FromSeconds(studioOptions.AttemptTimeoutSeconds);
+        options.Retry = new RetryOptions { MaxRetries = 1, Delay = TimeSpan.FromMilliseconds(500), MaxJitter = TimeSpan.FromMilliseconds(200) };
+        var baseUrl = builder.Configuration["Mindbody:BaseUrl"];
+        if (!string.IsNullOrWhiteSpace(baseUrl))
+            options.Server.Default.Production.BaseUrl = baseUrl;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddScoped<StudioService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
