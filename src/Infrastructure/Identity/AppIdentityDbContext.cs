@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 
@@ -10,6 +10,10 @@ public class AppIdentityDbContext : IdentityDbContext<ApplicationUser>
         : base(options)
     {
     }
+
+    public DbSet<StudioClient> StudioClients => Set<StudioClient>();
+    public DbSet<StudioBooking> StudioBookings => Set<StudioBooking>();
+    public DbSet<StudioCancellation> StudioCancellations => Set<StudioCancellation>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
