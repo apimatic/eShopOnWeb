@@ -20,6 +20,15 @@ public class ProgramTest
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
     {
+        // The host refuses to start without the Mindbody settings. These tests never reach Mindbody, so placeholders
+        // fill in only what the machine (user-secrets, environment) does not already supply.
+        foreach (var key in new[] { "ApiKey", "SiteId", "Username", "Password" })
+        {
+            var name = "Mindbody__" + key;
+            if (string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable(name)))
+                System.Environment.SetEnvironmentVariable(name, "placeholder-" + key.ToLowerInvariant());
+        }
+
         _application = new WebApplicationFactory<Program>();
 
     }
