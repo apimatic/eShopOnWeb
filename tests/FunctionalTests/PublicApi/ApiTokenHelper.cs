@@ -12,7 +12,7 @@ public class ApiTokenHelper
 {
     public static string GetAdminUserToken()
     {
-        string userName = "admin@microsoft.com";
+        string userName = "admin-f1bc5b@microsoft.com";
         string[] roles = { "Administrators" };
 
         return CreateToken(userName, roles);
@@ -20,7 +20,7 @@ public class ApiTokenHelper
 
     public static string GetNormalUserToken()
     {
-        string userName = "demouser@microsoft.com";
+        string userName = "demouser-f1bc5b@microsoft.com";
         string[] roles = { };
 
         return CreateToken(userName, roles);
