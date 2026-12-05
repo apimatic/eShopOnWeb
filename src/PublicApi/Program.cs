@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,12 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using Microsoft.Extensions.Options;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
+using System.Net.Http;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -121,6 +127,32 @@ builder.Services.AddSwaggerGen(c =>
                     }
             });
 });
+
+// Studio bookings (Mindbody). Settings come only from the Mindbody: configuration section; the host refuses to
+// start when a required one is missing or blank.
+builder.Services.AddSingleton<IValidateOptions<StudioOptions>, StudioOptionsValidator>();
+builder.Services.AddOptions<StudioOptions>()
+    .Bind(builder.Configuration.GetSection(StudioOptions.SectionName))
+    .ValidateOnStart();
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    var section = builder.Configuration.GetSection(StudioOptions.SectionName);
+    // The key is read from configuration on every request, so a rotated key needs no restart.
+    options.ApiKeyProvider = _ => new ValueTask<string?>(section[nameof(StudioOptions.ApiKey)]);
+    options.Timeout = TimeSpan.FromSeconds(10); // per attempt; the whole request is bounded by StudioRun.Budget
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+    var baseUrl = section[nameof(StudioOptions.BaseUrl)];
+    if (!string.IsNullOrWhiteSpace(baseUrl))
+        options.Server.Default.Production.BaseUrl = baseUrl;
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<StaffTokenProvider>();
+builder.Services.AddSingleton<StudioGateway>();
+builder.Services.AddSingleton<SiteClock>();
+builder.Services.AddSingleton<StudioClaims>();
+builder.Services.AddScoped<StudioService>();
 
 var app = builder.Build();
 

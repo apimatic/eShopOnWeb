@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 
@@ -10,6 +10,8 @@ public class AppIdentityDbContext : IdentityDbContext<ApplicationUser>
         : base(options)
     {
     }
+
+    public DbSet<StudioClaim> StudioClaims => Set<StudioClaim>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
