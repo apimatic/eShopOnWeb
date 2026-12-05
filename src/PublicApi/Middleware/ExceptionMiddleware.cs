@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -39,6 +40,25 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is StudioException studio)
+        {
+            // The app cannot carry out a studio request: a 4xx (503 when the studio is unreachable) with the reason.
+            context.Response.StatusCode = studio.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = studio.StatusCode,
+                Message = studio.Message
+            }.ToString());
+        }
+        else if (exception is StudioRefusalException refusal)
+        {
+            context.Response.StatusCode = 422;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = 422,
+                Message = refusal.Message
             }.ToString());
         }
         else
