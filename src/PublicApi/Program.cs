@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Servers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +53,32 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody). Refuses to start when a credential is missing.
+var mindbodySettings = MindbodySettings.LoadAndValidate(builder.Configuration);
+builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(mindbodySettings));
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbodySettings.ApiKey;
+    options.Environment = ServerEnvironment.Production;
+    if (mindbodySettings.BaseUrl is not null)
+    {
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+    }
+    options.Timeout = TimeSpan.FromSeconds(8);              // per attempt; the whole request is bounded by StudioService
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 2 };
+    options.Logging = options.Logging with { LogRequestBody = false };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioSite>();
+builder.Services.AddScoped<StudioClaims>();
+builder.Services.AddScoped<StudioService>();
+
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
