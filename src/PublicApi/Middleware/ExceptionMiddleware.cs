@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Studio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -40,6 +41,22 @@ public class ExceptionMiddleware
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
             }.ToString());
+        }
+        else if (exception is StudioException studioException)
+        {
+            // the application cannot carry out the request: a 4xx with a reason (and a stable code the app can branch on)
+            context.Response.StatusCode = studioException.StatusCode;
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                statusCode = studioException.StatusCode,
+                code = studioException.Code,
+                message = studioException.Message,
+            }));
+        }
+        else if (exception is Microsoft.AspNetCore.Http.BadHttpRequestException badRequest)
+        {
+            context.Response.StatusCode = badRequest.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails() { StatusCode = badRequest.StatusCode, Message = "The request could not be read." }.ToString());
         }
         else
         {
