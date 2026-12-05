@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading.Tasks;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -14,6 +15,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -24,6 +28,9 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Mindbody credentials live in user-secrets / the environment, never in files of this repository.
+builder.Configuration.AddUserSecrets<Program>(optional: true, reloadOnChange: true);
 
 builder.Services.AddEndpoints();
 
@@ -84,6 +91,27 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Studio (Mindbody). Settings are read live from the `Mindbody:` section so a rotated key needs no restart.
+var mindbodySettings = new MindbodySettings(builder.Configuration);
+mindbodySettings.Validate(); // refuse to start with a missing or blank credential
+builder.Services.AddSingleton(mindbodySettings);
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        // asked on every request, so a rotated key is used by the next call
+        options.ApiKeyProvider = _ => new ValueTask<string?>(string.IsNullOrWhiteSpace(mindbodySettings.ApiKey) ? null : mindbodySettings.ApiKey);
+        options.Timeout = TimeSpan.FromSeconds(8); // per attempt; the request as a whole is bounded in StudioEndpointHelper
+        options.Retry = new RetryOptions { MaxRetries = 2, Delay = TimeSpan.FromMilliseconds(500), MaxJitter = TimeSpan.FromMilliseconds(200) };
+        // optional override of the API's base address, used verbatim (read once, when the client is first built)
+        if (mindbodySettings.BaseUrl is { } baseUrl)
+            options.Server.Default.Production.BaseUrl = baseUrl;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+    .AddHttpMessageHandler(() => new StudioResponseNormalizer());
+builder.Services.AddSingleton<MindbodyTokenService>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioCatalogService>();
+builder.Services.AddScoped<StudioBookingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
