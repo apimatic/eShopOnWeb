@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +23,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MindbodyPublicApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -50,6 +52,28 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio (Mindbody) settings: read from the Mindbody: section; the host refuses to start without them.
+var mindbodySettings = builder.Configuration.GetSection(MindbodySettings.SectionName).Get<MindbodySettings>() ?? new MindbodySettings();
+mindbodySettings.Validate();
+builder.Services.AddSingleton(mindbodySettings);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbodySettings.ApiKey;
+    // One attempt may not eat the request's 25 s budget; reads may be sent once more, writes are not resent by the SDK.
+    options.Timeout = TimeSpan.FromSeconds(8);
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 1 };
+    if (!string.IsNullOrWhiteSpace(mindbodySettings.BaseUrl))
+    {
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<StudioTokenProvider>();
+builder.Services.AddSingleton<StudioGateway>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
