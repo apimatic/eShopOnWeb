@@ -26,6 +26,12 @@ namespace PublicApiIntegrationTests
             return CreateToken(userName, roles);
         }
 
+        // The seeded administrator account, signed in without the administrator role: just another shopper.
+        public static string GetAdminAsShopperToken()
+        {
+            return CreateToken("admin@microsoft.com", new string[] { });
+        }
+
         private static string CreateToken(string userName, string[] roles)
         {
             var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
