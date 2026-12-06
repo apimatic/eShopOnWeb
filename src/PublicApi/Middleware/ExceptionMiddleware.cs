@@ -41,6 +41,26 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is Billing.BillingException billingException)
+        {
+            // The app cannot carry out the request: a 4xx (502 when the billing provider is the problem) and a reason.
+            context.Response.StatusCode = billingException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
+        else if (exception is OperationCanceledException && !context.RequestAborted.IsCancellationRequested)
+        {
+            // The request's total time budget ran out.
+            context.Response.StatusCode = (int)HttpStatusCode.GatewayTimeout;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "The request took too long."
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;

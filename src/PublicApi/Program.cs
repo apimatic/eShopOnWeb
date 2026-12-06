@@ -27,6 +27,10 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
 
+// Maxio settings (Maxio:ApiKey, Maxio:Subdomain, Maxio:Environment, Maxio:BaseUrl) come from user-secrets
+// (never the repo) or the Maxio__* environment variables.
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
@@ -50,6 +54,10 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+Microsoft.eShopWeb.PublicApi.Billing.MaxioServiceCollectionExtensions.AddMaxioBilling(builder.Services, builder.Configuration);
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.Billing.MaxioCaller>();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Billing.BillingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
