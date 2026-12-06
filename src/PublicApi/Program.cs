@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +86,29 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Studio bookings (Mindbody). Throws at startup, naming the key, when a credential is missing or blank.
+var mindbodySettings = MindbodySettings.Load(builder.Configuration);
+builder.Services.AddSingleton(mindbodySettings);
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        options.ApiKey = mindbodySettings.ApiKey;
+        // Each attempt is short and a total budget (MindbodyGateway.Budget) bounds the whole request.
+        options.Timeout = TimeSpan.FromSeconds(8);
+        options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 1 };
+        // Request bodies carry personal data: LogRequestBody stays at its default (off); the DI factory is the logger, so MINDBODY_PUBLIC_API_LOG is ignored.
+        if (mindbodySettings.BaseUrl is not null)
+        {
+            options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        // The client is a singleton in a process that runs for weeks: recycle connections so DNS changes are picked up.
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddScoped<StudioService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
