@@ -26,6 +26,9 @@ namespace PublicApiIntegrationTests
             return CreateToken(userName, roles);
         }
 
+        /// <summary>A token for a user that exists in the seeded identity store (so the studio can read their email).</summary>
+        public static string GetSeededUserToken(string userName, params string[] roles) => CreateToken(userName, roles);
+
         private static string CreateToken(string userName, string[] roles)
         {
             var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
