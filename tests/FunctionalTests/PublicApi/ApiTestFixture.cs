@@ -15,6 +15,11 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
 
     protected override IHost CreateHost(IHostBuilder builder)
     {
+        // The API refuses to start without its Maxio settings: map them, at run time, from the sandbox
+        // environment variables (no value is stored in the repository).
+        MapSetting("Maxio__ApiKey", "MAXIO_API_KEY");
+        MapSetting("Maxio__Subdomain", "MAXIO_SITE_SUBDOMAIN");
+        MapSetting("Maxio__Environment", "MAXIO_ENVIRONMENT");
         builder.UseEnvironment(_environment);
 
         // Add mock/test services to the builder here
@@ -39,5 +44,13 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
         });
 
         return base.CreateHost(builder);
+    }
+
+    private static void MapSetting(string setting, string source)
+    {
+        if (string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(setting)))
+        {
+            System.Environment.SetEnvironmentVariable(setting, System.Environment.GetEnvironmentVariable(source));
+        }
     }
 }
