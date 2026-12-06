@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
@@ -39,6 +39,16 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is Microsoft.eShopWeb.PublicApi.Maxio.BillingException billing)
+        {
+            // A billing request the app cannot carry out: a 4xx/5xx with the reason, never a bare 500.
+            context.Response.StatusCode = billing.Status;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = billing.Status,
+                Message = billing.Message
             }.ToString());
         }
         else
