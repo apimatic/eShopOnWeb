@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -48,6 +51,29 @@ builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
+
+
+// Mindbody studio integration: settings come from the "Mindbody:" section; a missing one stops the app starting.
+var mindbodySection = builder.Configuration.GetSection(MindbodySettings.SectionName);
+var mindbodySettings = mindbodySection.Get<MindbodySettings>() ?? new MindbodySettings();
+mindbodySettings.EnsureValid();
+builder.Services.Configure<MindbodySettings>(mindbodySection);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbodySettings.ApiKey;
+    if (!string.IsNullOrWhiteSpace(mindbodySettings.BaseUrl))
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;   // verbatim override
+    options.Timeout = TimeSpan.FromSeconds(8);                                  // per attempt; the 25 s budget bounds the whole request
+    options.Retry = new RetryOptions { MaxRetries = 1 };                        // reads; writes pass MaxRetries = 0 per call
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<SiteClock>();
+builder.Services.AddScoped<StudioCatalogService>();
+builder.Services.AddScoped<StudioBookingService>();
 
 builder.Services.AddMemoryCache();
 
