@@ -2,6 +2,8 @@
 
   <PropertyGroup>    
     <Nullable>enable</Nullable>
+    <!-- Same id as PublicApi so the Maxio:* sandbox settings in user-secrets reach the test host (the id is not a secret). -->
+    <UserSecretsId>10b81496-0875-4ada-9194-0eff13d7c8d8</UserSecretsId>
 
     <IsPackable>false</IsPackable>
   </PropertyGroup>
