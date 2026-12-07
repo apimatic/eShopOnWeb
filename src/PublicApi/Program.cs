@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,8 +23,14 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
+using MindbodyPublicApi.Servers;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+AddMindbodyEnvironmentConfiguration(builder.Configuration);
 
 builder.Services.AddEndpoints();
 
@@ -44,6 +51,39 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+var mindbodySection = builder.Configuration.GetSection("Mindbody");
+builder.Services.AddOptions<MindbodyOptions>()
+    .Bind(mindbodySection)
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey), "Mindbody:ApiKey is not configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.SiteId), "Mindbody:SiteId is not configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Username), "Mindbody:Username is not configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Password), "Mindbody:Password is not configured.")
+    .ValidateOnStart();
+
+var mindbodySettings = mindbodySection.Get<MindbodyOptions>() ?? new MindbodyOptions();
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbodySettings.ApiKey;
+    options.Environment = ServerEnvironment.Production;
+    options.Timeout = TimeSpan.FromSeconds(20);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        LogRequestHeaders = false,
+        LogResponseHeaders = false
+    };
+
+    if (!string.IsNullOrWhiteSpace(mindbodySettings.BaseUrl))
+    {
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+    }
+});
+
+builder.Services.AddSingleton<MindbodyTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddScoped<StudioBookingService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -174,8 +214,42 @@ app.UseSwaggerUI(c =>
 
 app.MapControllers();
 app.MapEndpoints();
+app.MapStudioEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddMindbodyEnvironmentConfiguration(IConfigurationManager configuration)
+{
+    var values = new Dictionary<string, string?>();
+    AddIfMissing(configuration, values, "Mindbody:ApiKey", "MINDBODY_API_KEY");
+    AddIfMissing(configuration, values, "Mindbody:SiteId", "MINDBODY_SITE_ID");
+    AddIfMissing(configuration, values, "Mindbody:Username", "MINDBODY_USERNAME");
+    AddIfMissing(configuration, values, "Mindbody:Password", "MINDBODY_PASSWORD");
+    AddIfMissing(configuration, values, "Mindbody:BaseUrl", "MINDBODY_BASE_URL");
+
+    if (values.Count > 0)
+    {
+        configuration.AddInMemoryCollection(values);
+    }
+}
+
+static void AddIfMissing(
+    IConfiguration configuration,
+    Dictionary<string, string?> values,
+    string key,
+    string environmentVariable)
+{
+    if (!string.IsNullOrWhiteSpace(configuration[key]))
+    {
+        return;
+    }
+
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        values[key] = value;
+    }
+}
 
 public partial class Program { }
