@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +52,26 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody): settings from the "Mindbody:" section, validated at startup.
+builder.Services.AddSingleton<IValidateOptions<MindbodySettings>, MindbodySettingsValidator>();
+builder.Services.AddOptions<MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(MindbodySettings.SECTION))
+    .ValidateOnStart();
+builder.Services.AddHttpClient(MindbodyGateway.HTTP_CLIENT_NAME, http => http.Timeout = System.Threading.Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        // the client lives for the life of the app: recycle connections so DNS changes are picked up
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton(sp => MindbodyGateway.CreateClient(
+    sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient(MindbodyGateway.HTTP_CLIENT_NAME),
+    sp.GetRequiredService<IOptionsMonitor<MindbodySettings>>(),
+    sp.GetRequiredService<ILoggerFactory>()));
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<SiteClock>();
+builder.Services.AddSingleton<StudioClaimStore>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
