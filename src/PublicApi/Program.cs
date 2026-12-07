@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +24,8 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -29,6 +33,7 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddUserSecrets<Program>(optional: true);
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -44,6 +49,44 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+builder.Services.AddOptions<StudioSettings>()
+    .Bind(builder.Configuration.GetSection("Mindbody"))
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ApiKey),
+        "Mindbody:ApiKey is not configured.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.SiteId),
+        "Mindbody:SiteId is not configured.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.Username),
+        "Mindbody:Username is not configured.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.Password),
+        "Mindbody:Password is not configured.")
+    .ValidateOnStart();
+
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    var mindbodySettings = builder.Configuration.GetSection("Mindbody").Get<StudioSettings>()
+        ?? new StudioSettings();
+    options.ApiKey = mindbodySettings.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(10);
+    options.Retry = new RetryOptions
+    {
+        MaxRetries = 1,
+        Delay = TimeSpan.FromMilliseconds(250)
+    };
+
+    if (!string.IsNullOrWhiteSpace(mindbodySettings.BaseUrl))
+    {
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddSingleton<StaffTokenProvider>();
+builder.Services.AddSingleton<StudioGateway>();
+builder.Services.AddScoped<StudioBookingService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
