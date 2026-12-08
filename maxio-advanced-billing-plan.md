@@ -174,13 +174,13 @@ Hazard row (verbatim): a body that does not match its declared type — a drifte
 
 | Write | The operation you re-read with | The reference you search by | Where in the code | The test that fails the connection |
 | --- | --- | --- | --- | --- |
-| `Subscriptions.CreateSubscription` | `Subscriptions.FindSubscription` | our own `reference` sent in `CreateSubscription.Reference` (`eshop-sub-{claimGuid}`) | TBD | `BillingService.SubscribeCore` catch (status >= 502) -> `TryFind` | not automated: needs a fault-injecting HttpClient; verified by code path only |
-| `Customers.CreateCustomer` | `Customers.ReadCustomerByReference` | `Reference` = Identity user id | TBD | `BillingService.EnsureCustomer` catch -> `FindCustomer` | none |
-| `Products.CreateProduct` | `Products.ReadProductByHandle` | the plan handle sent | TBD | not settled by re-read: a failed create answers 502/4xx and the caller may retry (duplicate handle is refused by Maxio) | none |
-| `ProductFamilies.CreateProductFamily` | `ProductFamilies.ListProductFamilies` | family handle `eshop-brand-{id}` | TBD | `BillingService.EnsureFamily` catch -> `FamilyExists` | none |
-| `ProductPricePoints.CreateProductCurrencyPrices` | `ProductPricePoints.ListProductPricePoints` (`CurrencyPrices = true`) | price point id + currency | TBD | not settled by re-read; a retry takes the update path | none |
-| `PauseSubscription`, `ResumeSubscription`, `CancelSubscription`, `ReactivateSubscription`, `MigrateSubscriptionProduct`, `UpdateSubscription` (next billing) | `Subscriptions.ReadSubscription` | subscription id; compare `State` / `Product.Handle` / `CurrentPeriodEndsAt` with the requested outcome | TBD | state-changing writes report 502/504 and the next request re-reads state (all are guarded by state preconditions, so a retry is safe) | none |
-| switch on a canceled subscription (two writes) | `Subscriptions.ReadSubscription` | subscription id; state tells which of reactivate/migrate completed; resume from the completed step | TBD | `BillingService.Switch`: a retry re-reads state; reactivated-but-not-migrated subscription proceeds to migrate | none |
+| `Subscriptions.CreateSubscription` | `Subscriptions.FindSubscription` | our own `reference` sent in `CreateSubscription.Reference` (`eshop-sub-{claimGuid}`) | `BillingService.SubscribeCore` catch (status >= 502) -> `TryFind` | not automated: needs a fault-injecting HttpClient; verified by code path only |
+| `Customers.CreateCustomer` | `Customers.ReadCustomerByReference` | `Reference` = Identity user id | `BillingService.EnsureCustomer` catch -> `FindCustomer` | none |
+| `Products.CreateProduct` | `Products.ReadProductByHandle` | the plan handle sent | not settled by re-read: a failed create answers 502/4xx and the caller may retry (duplicate handle is refused by Maxio) | none |
+| `ProductFamilies.CreateProductFamily` | `ProductFamilies.ListProductFamilies` | family handle `eshop-brand-{id}` | `BillingService.EnsureFamily` catch -> `FamilyExists` | none |
+| `ProductPricePoints.CreateProductCurrencyPrices` | `ProductPricePoints.ListProductPricePoints` (`CurrencyPrices = true`) | price point id + currency | not settled by re-read; a retry takes the update path | none |
+| `PauseSubscription`, `ResumeSubscription`, `CancelSubscription`, `ReactivateSubscription`, `MigrateSubscriptionProduct`, `UpdateSubscription` (next billing) | `Subscriptions.ReadSubscription` | subscription id; compare `State` / `Product.Handle` / `CurrentPeriodEndsAt` with the requested outcome | state-changing writes report 502/504 and the next request re-reads state (all are guarded by state preconditions, so a retry is safe) | none |
+| switch on a canceled subscription (two writes) | `Subscriptions.ReadSubscription` | subscription id; state tells which of reactivate/migrate completed; resume from the completed step | `BillingService.Switch`: a retry re-reads state; reactivated-but-not-migrated subscription proceeds to migrate | none |
 
 ## 6. Assumptions & Blockers
 
