@@ -18,10 +18,16 @@ public class CatalogContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<BasketItem> BasketItems { get; set; }
+    public DbSet<MaxioWriteClaim> MaxioWriteClaims { get; set; }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        builder.Entity<MaxioWriteClaim>(b =>
+        {
+            b.HasKey(c => c.ClaimKey);
+            b.Property(c => c.ClaimKey).HasMaxLength(256);
+        });
     }
 }
