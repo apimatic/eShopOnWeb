@@ -163,7 +163,7 @@ Store: table `MaxioWriteClaim` in `CatalogContext` (primary key `ClaimKey`, so e
 | Pause / Resume / Cancel / Restart | `Subscriptions.ReadSubscription` | subscription id; state compared with the intended state | `BillingService` catch of `SdkException`/`SdkConnectionException` re-reads via `ReadSubscriptionAsync`/`SettleAsync` (or `ReadProductByHandleAsync`, `ReadProductPricePoint`) | not automated (live connection cannot be cut through the SDK) |
 | Switch (both calls) | `Subscriptions.ReadSubscription` | subscription id; `Product.Handle` and `State` | `BillingService` catch of `SdkException`/`SdkConnectionException` re-reads via `ReadSubscriptionAsync`/`SettleAsync` (or `ReadProductByHandleAsync`, `ReadProductPricePoint`) | not automated (live connection cannot be cut through the SDK) |
 | Create/Update currency prices | `ProductPricePoints.ReadProductPricePoint` (`CurrencyPrices=true`) | price point id + currency | `BillingService` catch of `SdkException`/`SdkConnectionException` re-reads via `ReadSubscriptionAsync`/`SettleAsync` (or `ReadProductByHandleAsync`, `ReadProductPricePoint`) | not automated (live connection cannot be cut through the SDK) |
-| Next billing date | `Subscriptions.ReadSubscription` | subscription id; `CurrentPeriodEndsAt` | `BillingService.SetNextBillingDateAsync` | TBD |
+| Next billing date | `Subscriptions.ReadSubscription` | subscription id; `CurrentPeriodEndsAt` | `BillingService.SetNextBillingDateAsync` | not automated (live connection cannot be cut through the SDK) |
 
 ## 6. Assumptions & Blockers
 
