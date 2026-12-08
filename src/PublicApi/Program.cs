@@ -13,7 +13,12 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using System.Net.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +55,39 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio billing. Settings come from the "Maxio:" configuration section (user-secrets in development);
+// a missing credential stops the host here rather than failing on the first call.
+var maxioSettings = MaxioSettings.From(builder.Configuration);
+maxioSettings.Validate();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!.Trim(), Password = "x" };
+    options.Environment = maxioSettings.UseEu
+        ? MaxioAdvancedBilling.Servers.ServerEnvironment.Eu
+        : MaxioAdvancedBilling.Servers.ServerEnvironment.Us;
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        // Used verbatim as the API's base address.
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl.Trim();
+        options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl.Trim();
+    }
+    if (!string.IsNullOrWhiteSpace(maxioSettings.Subdomain))
+    {
+        options.Server.Production.Us.Site = maxioSettings.Subdomain.Trim();
+        options.Server.Production.Eu.Site = maxioSettings.Subdomain.Trim();
+    }
+    options.Timeout = TimeSpan.FromSeconds(20);
+    // Only reads are re-sent by the SDK; writes are reconciled by the application.
+    options.Retry = new RetryOptions
+    {
+        MaxRetries = 2,
+        IdempotentMethods = new[] { HttpMethod.Get, HttpMethod.Head }
+    };
+    options.Logging = new LoggingOptions { LogRequestBody = false, LogRequestHeaders = false };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddScoped<MaxioBillingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
