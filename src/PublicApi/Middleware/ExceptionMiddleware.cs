@@ -41,6 +41,25 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is Billing.BillingException billing)
+        {
+            // The app cannot carry out the request: answer with a status and a reason.
+            context.Response.StatusCode = billing.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = billing.StatusCode,
+                Message = billing.Message
+            }.ToString());
+        }
+        else if (exception is Microsoft.AspNetCore.Http.BadHttpRequestException badRequest)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "The request is malformed or missing a required value."
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
