@@ -20,7 +20,18 @@ public class ProgramTest
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
     {
+        // The sandbox credentials live in the environment (never in the repo); map them onto the Maxio: section.
+        Map("MAXIO_API_KEY", "Maxio__ApiKey");
+        Map("MAXIO_SITE_SUBDOMAIN", "Maxio__Subdomain");
+        Map("MAXIO_ENVIRONMENT", "Maxio__Environment");
         _application = new WebApplicationFactory<Program>();
 
+    }
+
+    private static void Map(string from, string to)
+    {
+        var value = System.Environment.GetEnvironmentVariable(from);
+        if (!string.IsNullOrWhiteSpace(value) && string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable(to)))
+            System.Environment.SetEnvironmentVariable(to, value);
     }
 }
