@@ -1,6 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
+using System.Threading.Tasks;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -14,6 +16,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +55,29 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- Mindbody (studio bookings). Settings come from the "Mindbody:" section only.
+builder.Services.AddOptions<MindbodyOptions>()
+    .Bind(builder.Configuration.GetSection(MindbodyOptions.SectionName))
+    .Validate(o => MindbodyOptions.IsValid(o, out _),
+        "Mindbody settings are missing or invalid: Mindbody:ApiKey, Mindbody:SiteId, Mindbody:Username and Mindbody:Password are required, and Mindbody:BaseUrl must be an absolute URL when set.")
+    .ValidateOnStart();
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    // The API key is read from configuration on every request, so a rotated key needs no restart.
+    options.ApiKeyProvider = _ => new ValueTask<string?>(builder.Configuration[$"{MindbodyOptions.SectionName}:ApiKey"]);
+    options.Timeout = TimeSpan.FromSeconds(8);          // per attempt; the whole request is bounded in StudioService
+    options.Retry = new RetryOptions { MaxRetries = 2 }; // reads only: writes are sent with MaxRetries = 0
+    var baseUrl = builder.Configuration[$"{MindbodyOptions.SectionName}:BaseUrl"];
+    if (!string.IsNullOrWhiteSpace(baseUrl))
+    {
+        options.Server.Default.Production.BaseUrl = baseUrl; // used verbatim
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioReference>();
+builder.Services.AddScoped<StudioService>();
+
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
