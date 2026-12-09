@@ -14,6 +14,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using Microsoft.Extensions.Options;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +54,29 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- Studio (Mindbody) ----
+builder.Services.AddSingleton<IValidateOptions<MindbodyOptions>, MindbodyOptionsValidator>();
+builder.Services.AddOptions<MindbodyOptions>()
+    .Bind(builder.Configuration.GetSection(MindbodyOptions.SectionName))
+    .ValidateOnStart(); // the host refuses to start when a credential is missing or blank
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    var mindbody = builder.Configuration.GetSection(MindbodyOptions.SectionName).Get<MindbodyOptions>() ?? new MindbodyOptions();
+    options.ApiKey = mindbody.ApiKey;
+    if (!string.IsNullOrWhiteSpace(mindbody.BaseUrl))
+    {
+        options.Server.Default.Production.BaseUrl = mindbody.BaseUrl; // used verbatim
+    }
+    options.Timeout = TimeSpan.FromSeconds(10); // per attempt; the 25 s request budget bounds the whole call
+    options.Retry = new RetryOptions { MaxRetries = 1 }; // POSTs are only resent on 408/425/429/503
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<StudioTokenProvider>();
+builder.Services.AddSingleton<StudioGateway>();
+builder.Services.AddScoped<StudioClaims>();
+builder.Services.AddScoped<StudioService>();
+
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
