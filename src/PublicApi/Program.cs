@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading.Tasks;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -14,6 +15,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +87,30 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Studio bookings (Mindbody). Settings are read from the Mindbody: section; the host refuses to start without them.
+var mindbodySettings = new MindbodySettings(builder.Configuration);
+mindbodySettings.Validate();
+builder.Services.AddSingleton(mindbodySettings);
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        // Asked on every request, so a rotated API key needs no restart.
+        options.ApiKeyProvider = _ => new ValueTask<string?>(string.IsNullOrWhiteSpace(mindbodySettings.ApiKey) ? null : mindbodySettings.ApiKey);
+        options.Timeout = TimeSpan.FromSeconds(6); // per attempt; the 25 s request budget bounds the whole call
+        options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 2 }; // reads only; writes pass MaxRetries = 0
+        if (mindbodySettings.BaseUrl is { } baseUrl)
+        {
+            options.Server.Default.Production.BaseUrl = baseUrl;
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+builder.Services.AddSingleton<StudioTokenService>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioClaimStore>();
+builder.Services.AddScoped<StudioService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
