@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,8 +14,12 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -50,6 +54,31 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Mindbody (studio bookings). Settings come from the "Mindbody:" configuration section; nothing is hard-coded.
+// They are bound lazily from IConfiguration and resolved once at startup below, so a missing value stops the app from starting.
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(sp => MindbodySettings.Load(sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        var mindbody = MindbodySettings.Load(builder.Configuration);
+        options.ApiKey = mindbody.ApiKey;
+        options.Timeout = MindbodyGateway.ReadAttemptTimeout;          // per attempt; the whole request is bounded in StudioService
+        options.Retry = new RetryOptions { MaxRetries = 2 };           // GET reads only: the SDK never resends a POST on a 5xx/timeout
+        if (mindbody.BaseUrl != null)
+        {
+            options.Server.Default.Production.BaseUrl = mindbody.BaseUrl; // used verbatim
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton<StaffTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<SiteClock>();
+builder.Services.AddSingleton<StudioReads>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -123,6 +152,9 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Refuse to start when a Mindbody setting is missing or blank.
+_ = app.Services.GetRequiredService<MindbodySettings>();
 
 app.Logger.LogInformation("PublicApi App created...");
 
