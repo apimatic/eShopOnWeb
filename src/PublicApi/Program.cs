@@ -51,6 +51,9 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
+Microsoft.eShopWeb.PublicApi.Billing.MaxioServiceCollectionExtensions.AddMaxioBilling(builder.Services, builder.Configuration);
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Billing.BillingService>();
+
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
