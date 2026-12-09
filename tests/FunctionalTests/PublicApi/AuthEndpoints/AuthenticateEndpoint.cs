@@ -22,8 +22,8 @@
 //    public HttpClient Client { get; }
 
 //    [Theory]
-//    [InlineData("demouser@microsoft.com", AuthorizationConstants.DEFAULT_PASSWORD, true)]
-//    [InlineData("demouser@microsoft.com", "badpassword", false)]
+//    [InlineData("demouser-68ceb5@microsoft.com", AuthorizationConstants.DEFAULT_PASSWORD, true)]
+//    [InlineData("demouser-68ceb5@microsoft.com", "badpassword", false)]
 //    [InlineData("baduser@microsoft.com", "badpassword", false)]
 //    public async Task ReturnsExpectedResultGivenCredentials(string testUsername, string testPassword, bool expectedResult)
 //    {
