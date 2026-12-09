@@ -14,8 +14,11 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using MindbodyPublicApi;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -50,6 +53,33 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody). Settings come from the "Mindbody:" section; the host refuses to start if one is missing.
+builder.Services.AddOptions<MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(MindbodySettings.SectionName))
+    .ValidateOnStart();
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<MindbodySettings>, MindbodySettingsValidator>();
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        var mindbody = builder.Configuration.GetSection(MindbodySettings.SectionName).Get<MindbodySettings>() ?? new MindbodySettings();
+        options.ApiKey = mindbody.ApiKey;
+        if (!string.IsNullOrWhiteSpace(mindbody.BaseUrl))
+            options.Server.Default.Production.BaseUrl = mindbody.BaseUrl; // used verbatim
+        options.Timeout = TimeSpan.FromSeconds(8);                       // per attempt; the whole call is bounded by MindbodyGateway.Budget
+        options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 1 };
+        options.Logging = new MindbodyPublicApi.Core.Configuration.LoggingOptions
+        {
+            LoggerFactory = Microsoft.Extensions.Logging.LoggerFactory.Create(l => l.AddConsole().SetMinimumLevel(LogLevel.Warning)),
+            LogRequestBody = false,
+            LogRequestHeaders = false
+        };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<StaffTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioService>();
+
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
