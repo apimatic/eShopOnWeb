@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +23,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MindbodyPublicApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -84,6 +86,32 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Studio bookings (Mindbody). Refuse to start when a credential is missing or blank.
+MindbodySettings.Validate(builder.Configuration);
+builder.Services.Configure<MindbodySettings>(builder.Configuration.GetSection(MindbodySettings.SectionName));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    // The key is asked per request so a rotated secret reaches the next call without a restart.
+    options.ApiKeyProvider = _ => new System.Threading.Tasks.ValueTask<string?>(builder.Configuration[$"{MindbodySettings.SectionName}:ApiKey"]);
+    options.Timeout = TimeSpan.FromSeconds(10);              // per attempt; each request also has a 25 s total budget
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 1 };
+    var baseUrl = builder.Configuration[$"{MindbodySettings.SectionName}:BaseUrl"];
+    if (!string.IsNullOrWhiteSpace(baseUrl))
+        options.Server.Default.Production.BaseUrl = baseUrl;   // used verbatim
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<StudioTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioSite>();
+builder.Services.AddSingleton<StudioSessionTimes>();
+builder.Services.AddSingleton<ClaimRunner>();
+builder.Services.AddSingleton<StudioQueryService>();
+builder.Services.AddScoped<StudioBookingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
