@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +87,26 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Studio (Mindbody) integration: refuse to start when a setting is missing or blank.
+var mindbodySettings = MindbodySettings.LoadAndValidate(builder.Configuration);
+builder.Services.Configure<MindbodySettings>(builder.Configuration.GetSection(MindbodySettings.SectionName));
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        options.ApiKey = mindbodySettings.ApiKey;
+        options.Timeout = TimeSpan.FromSeconds(8); // per attempt; the whole request is bounded by MindbodyGateway.Budget
+        options.Retry = new RetryOptions { MaxRetries = 2 };
+        if (!string.IsNullOrWhiteSpace(mindbodySettings.BaseUrl))
+        {
+            options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5), // the client lives for weeks: pick up DNS changes
+    });
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddScoped<StudioService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
