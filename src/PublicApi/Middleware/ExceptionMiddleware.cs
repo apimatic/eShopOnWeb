@@ -32,7 +32,16 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is Billing.BillingFailure billingFailure)
+        {
+            context.Response.StatusCode = billingFailure.Status;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = billingFailure.Status,
+                Message = billingFailure.Message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
