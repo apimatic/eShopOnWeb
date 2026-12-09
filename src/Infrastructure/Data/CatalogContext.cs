@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.ApplicationCore.Entities;
 using Microsoft.eShopWeb.ApplicationCore.Entities.BasketAggregate;
 using Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate;
+using Microsoft.eShopWeb.ApplicationCore.Entities.StudioAggregate;
 
 namespace Microsoft.eShopWeb.Infrastructure.Data;
 
@@ -18,6 +19,9 @@ public class CatalogContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<BasketItem> BasketItems { get; set; }
+    public DbSet<StudioClient> StudioClients { get; set; }
+    public DbSet<StudioBooking> StudioBookings { get; set; }
+    public DbSet<StudioBookingClaim> StudioBookingClaims { get; set; }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
