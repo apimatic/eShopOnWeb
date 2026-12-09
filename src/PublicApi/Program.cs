@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +53,27 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Mindbody (studio bookings): the host refuses to start when a Mindbody:* setting is missing or blank.
+builder.Configuration.AddEnvironmentVariables();
+var mindbody = MindbodySettings.LoadAndValidate(builder.Configuration);
+builder.Services.Configure<MindbodySettings>(builder.Configuration.GetSection(MindbodySettings.SectionName));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbody.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(8);              // per attempt; the request budget (25 s) bounds the whole call
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 2 };
+    // Logging.LogRequestBody stays at its default (off): bodies carry personal data and credentials; the DI registration supplies the LoggerFactory.
+    if (mindbody.BaseUrl is not null)
+        options.Server.Default.Production.BaseUrl = mindbody.BaseUrl; // verbatim override
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioStore>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
