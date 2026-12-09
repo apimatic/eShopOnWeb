@@ -31,7 +31,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PublicApi\PublicApi.csproj" />
-    <ProjectReference Include="..\..\src\Web\Web.csproj" />
+    <!-- aliased: Web and PublicApi both declare a public Program type, which made WebApplicationFactory<Program> ambiguous -->
+    <ProjectReference Include="..\..\src\Web\Web.csproj" Aliases="WebApp" />
   </ItemGroup>
 
 </Project>

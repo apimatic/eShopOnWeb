@@ -34,6 +34,8 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <!-- The Mindbody SDK ships with the mindbody plugin. This path is local to the machine where the plugin is installed. -->
+    <ProjectReference Include="..\..\..\marketplace\plugins\mindbody\sdk\dotnet\src\MindbodyPublicApi\MindbodyPublicApi.csproj" />
   </ItemGroup>
 
 
