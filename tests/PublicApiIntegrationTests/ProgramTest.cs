@@ -1,6 +1,9 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Collections.Generic;
 using System.Net.Http;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 
 namespace PublicApiIntegrationTests;
 
@@ -8,6 +11,20 @@ namespace PublicApiIntegrationTests;
 public class ProgramTest
 {
     private static WebApplicationFactory<Program> _application = new();
+
+    /// <summary>
+    /// The Mindbody sandbox settings come from the environment variables of the run, never from a file.
+    /// </summary>
+    public static WebApplicationFactory<Program> CreateFactory() =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, config) =>
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Mindbody:ApiKey"] = System.Environment.GetEnvironmentVariable("MINDBODY_API_KEY"),
+                    ["Mindbody:SiteId"] = System.Environment.GetEnvironmentVariable("MINDBODY_SITE_ID"),
+                    ["Mindbody:Username"] = System.Environment.GetEnvironmentVariable("MINDBODY_USERNAME"),
+                    ["Mindbody:Password"] = System.Environment.GetEnvironmentVariable("MINDBODY_PASSWORD"),
+                })));
 
     public static HttpClient NewClient
     {
@@ -20,7 +37,7 @@ public class ProgramTest
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
     {
-        _application = new WebApplicationFactory<Program>();
+        _application = CreateFactory();
 
     }
 }
