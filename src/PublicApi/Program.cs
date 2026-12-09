@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,6 +22,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using MindbodyPublicApi;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -50,6 +53,35 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- Mindbody (studio bookings) -------------------------------------------------------------------
+// Settings come from the Mindbody: section (user-secrets in development, environment/secret store elsewhere).
+// The host refuses to start when a required value is missing or blank.
+builder.Services.AddOptions<MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(MindbodySettings.SectionName))
+    .Validate(s => MindbodySettings.Validate(s) is null,
+        "Mindbody settings are missing or invalid: Mindbody:ApiKey, Mindbody:SiteId, Mindbody:Username and Mindbody:Password are required; Mindbody:BaseUrl, when set, must be an absolute http(s) URL.")
+    .ValidateOnStart();
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    var settings = builder.Configuration.GetSection(MindbodySettings.SectionName).Get<MindbodySettings>() ?? new MindbodySettings();
+    options.ApiKey = settings.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(8); // one attempt; the per-request budget bounds the whole call
+    options.Logging = new MindbodyPublicApi.Core.Configuration.LoggingOptions { LogRequestBody = false }; // bodies carry personal data and a password
+    if (!string.IsNullOrWhiteSpace(settings.BaseUrl))
+        options.Server.Default.Production.BaseUrl = settings.BaseUrl; // verbatim override
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5), // the client is a singleton that runs for weeks: keep DNS fresh
+});
+builder.Services.AddSingleton<StaffTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioReferenceData>();
+builder.Services.AddScoped<StudioCatalog>();
+builder.Services.AddScoped<StudioClientService>();
+builder.Services.AddScoped<StudioBookingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
