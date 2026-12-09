@@ -22,6 +22,10 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using System.Net.Http;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -50,6 +54,25 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody): settings come from the Mindbody: section; the host refuses to start without them.
+var mindbodySettings = MindbodySettings.Load(builder.Configuration);
+builder.Services.AddSingleton(mindbodySettings);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbodySettings.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(10); // per attempt; the whole request is bounded by StudioCall.Budget
+    options.Retry = new RetryOptions { MaxRetries = 2, Delay = TimeSpan.FromMilliseconds(500), MaxJitter = TimeSpan.FromMilliseconds(200) };
+    options.Logging = new LoggingOptions { LogRequestBody = false, LogRequestHeaders = false, LogResponseHeaders = false };
+    if (mindbodySettings.BaseUrl != null)
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl; // verbatim override
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<StudioStaffTokenProvider>();
+builder.Services.AddSingleton<StudioSiteClock>();
+builder.Services.AddSingleton<StudioGateway>();
+builder.Services.AddSingleton<StudioClaims>();
+builder.Services.AddSingleton<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>

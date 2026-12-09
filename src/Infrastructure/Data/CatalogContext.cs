@@ -18,6 +18,9 @@ public class CatalogContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<BasketItem> BasketItems { get; set; }
+    public DbSet<Microsoft.eShopWeb.ApplicationCore.Entities.Studio.StudioClaim> StudioClaims { get; set; }
+    public DbSet<Microsoft.eShopWeb.ApplicationCore.Entities.Studio.StudioClient> StudioClients { get; set; }
+    public DbSet<Microsoft.eShopWeb.ApplicationCore.Entities.Studio.StudioBooking> StudioBookings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
