@@ -22,6 +22,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MindbodyPublicApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -50,6 +51,25 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Mindbody (studio bookings). Secrets come from user-secrets / environment; startup fails when any is missing or blank.
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+builder.Configuration.AddEnvironmentVariables();
+var mindbodySettings = Microsoft.eShopWeb.PublicApi.Studio.MindbodySettings.LoadAndValidate(builder.Configuration);
+builder.Services.AddSingleton(mindbodySettings);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbodySettings.ApiKey;              // never the SDK's own env var
+    options.Timeout = TimeSpan.FromSeconds(10);            // per attempt; the whole-request budget is MindbodyGateway.Budget
+    options.Logging = new MindbodyPublicApi.Core.Configuration.LoggingOptions { LogRequestBody = false };   // bodies carry personal data
+    if (mindbodySettings.BaseUrl is not null)
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;   // verbatim override
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.Studio.MindbodyGateway>();
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.Studio.SiteTimeProvider>();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Studio.StudioQueries>();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Studio.StudioBookings>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
