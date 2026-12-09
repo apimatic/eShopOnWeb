@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Net.Http;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -18,6 +19,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Core.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -50,6 +55,29 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton(TimeProvider.System);
+
+// Studio bookings (Mindbody). Settings are read from the "Mindbody:" section; the host refuses to
+// start when a required part is missing or blank.
+builder.Configuration.AddEnvironmentVariables();
+var mindbodySettings = MindbodySettings.LoadAndValidate(builder.Configuration);
+builder.Services.AddSingleton(Options.Create(mindbodySettings));
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    options.ApiKey = mindbodySettings.ApiKey;
+    // Per attempt; the whole request is bounded by the gateway's own 25 s budget.
+    options.Timeout = TimeSpan.FromSeconds(8);
+    options.Retry = new RetryOptions { MaxRetries = 2 };
+    options.Logging = options.Logging with { LogRequestBody = false };
+    if (mindbodySettings.BaseUrl is not null)
+    {
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<StudioTokenProvider>();
+builder.Services.AddScoped<StudioGateway>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
