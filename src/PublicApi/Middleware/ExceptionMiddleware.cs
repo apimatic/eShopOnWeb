@@ -1,9 +1,11 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using System.Text.Json;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -40,6 +42,16 @@ public class ExceptionMiddleware
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
             }.ToString());
+        }
+        else if (exception is StudioException studio)
+        {
+            context.Response.StatusCode = studio.StatusCode;
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                statusCode = studio.StatusCode,
+                reason = studio.Message,
+                code = studio.Code,
+            }));
         }
         else
         {
