@@ -13,6 +13,10 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,6 +84,30 @@ builder.Services.AddCors(options =>
             corsPolicyBuilder.AllowAnyHeader();
         });
 });
+
+
+// ---- Maxio billing: settings come only from the "Maxio:" configuration section ----
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+MaxioSettings.Validate(maxioSettings); // the host refuses to start when a setting is missing or invalid
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    var useEu = string.Equals(maxioSettings.Environment, "EU", StringComparison.OrdinalIgnoreCase);
+    options.Environment = useEu ? ServerEnvironment.Eu : ServerEnvironment.Us;
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" };
+    if (useEu)
+    {
+        if (!string.IsNullOrWhiteSpace(maxioSettings.Subdomain)) options.Server.Production.Eu.Site = maxioSettings.Subdomain;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl)) options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+    }
+    else
+    {
+        if (!string.IsNullOrWhiteSpace(maxioSettings.Subdomain)) options.Server.Production.Us.Site = maxioSettings.Subdomain;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl)) options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    }
+    options.Timeout = TimeSpan.FromSeconds(20); // per attempt; the service bounds each request to 45 s overall
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddScoped<MaxioBillingService>();
 
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
