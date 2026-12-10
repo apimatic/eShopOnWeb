@@ -20,6 +20,9 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
+
+    /// <summary>Payment/fulfilment state of the order.</summary>
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
@@ -43,5 +46,20 @@ public class Order : BaseEntity, IAggregateRoot
             total += item.UnitPrice * item.Units;
         }
         return total;
+    }
+
+    public void MarkAuthorized() => Transition(OrderStatus.Authorized, OrderStatus.AwaitingPayment);
+    public void MarkFulfilled() => Transition(OrderStatus.Fulfilled, OrderStatus.Authorized);
+    public void MarkCancelled() => Transition(OrderStatus.Cancelled, OrderStatus.AwaitingPayment, OrderStatus.Authorized);
+    public void MarkRefunded(bool fully) => Transition(
+        fully ? OrderStatus.Refunded : OrderStatus.PartiallyRefunded,
+        OrderStatus.Fulfilled, OrderStatus.PartiallyRefunded);
+
+    private void Transition(OrderStatus to, params OrderStatus[] allowedFrom)
+    {
+        if (Status == to) return;
+        if (Array.IndexOf(allowedFrom, Status) < 0)
+            throw new InvalidOperationException($"Order cannot move from {Status} to {to}.");
+        Status = to;
     }
 }
