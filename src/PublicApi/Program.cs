@@ -5,6 +5,7 @@ using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
+using MaxioAdvancedBilling;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
@@ -48,6 +49,26 @@ builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
+
+// Maxio billing: settings come from the "Maxio:" section (user-secrets / environment); a missing one stops startup.
+var maxio = Microsoft.eShopWeb.PublicApi.Billing.MaxioOptions.Load(builder.Configuration).Validate();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials { Username = maxio.ApiKey!, Password = "x" };
+    options.Environment = maxio.ResolveEnvironment();
+    options.Timeout = TimeSpan.FromSeconds(20); // per attempt; the whole request is budgeted in MaxioBillingService
+    if (maxio.IsEu)
+    {
+        options.Server.Production.Eu.Site = maxio.Subdomain!;
+        if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Eu.BaseUrl = maxio.BaseUrl;
+    }
+    else
+    {
+        options.Server.Production.Us.Site = maxio.Subdomain!;
+        if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Billing.MaxioBillingService>();
 
 builder.Services.AddMemoryCache();
 
