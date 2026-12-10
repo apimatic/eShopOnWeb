@@ -14,8 +14,12 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using Microsoft.Extensions.Options;
+using MindbodyPublicApi;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -50,6 +54,31 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody). The settings are read from the "Mindbody:" section; none is hard-coded, and the host
+// refuses to start when one is missing or blank.
+builder.Services.AddSingleton<IValidateOptions<MindbodySettings>, MindbodySettingsValidator>();
+builder.Services.AddOptions<MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(MindbodySettings.SectionName))
+    .ValidateOnStart();
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    // Runs once, when the client is first resolved; a rotated secret needs a restart.
+    var settings = builder.Configuration.GetSection(MindbodySettings.SectionName).Get<MindbodySettings>() ?? new MindbodySettings();
+    options.ApiKey = settings.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(10);                     // per attempt; each endpoint also has a 25 s total budget
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 2 };   // writes override this to 0
+    if (!string.IsNullOrWhiteSpace(settings.BaseUrl))
+        options.Server.Default.Production.BaseUrl = settings.BaseUrl;   // used verbatim
+});
+builder.Services.AddSingleton<StaffTokenProvider>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<StudioSite>();
+builder.Services.AddScoped<StudioClientService>();
+builder.Services.AddScoped<StudioScheduleService>();
+builder.Services.AddScoped<StudioBookingService>();
+builder.Services.AddScoped<StudioTrainerService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
