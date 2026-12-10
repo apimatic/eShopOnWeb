@@ -41,6 +41,15 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is Microsoft.eShopWeb.PublicApi.Billing.BillingException billing)
+        {
+            context.Response.StatusCode = billing.Status;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = billing.Status,
+                Message = billing.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;

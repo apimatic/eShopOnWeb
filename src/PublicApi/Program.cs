@@ -13,6 +13,8 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
+using MaxioAdvancedBilling;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,6 +86,30 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Maxio billing: settings come from the "Maxio:" section only (user-secrets / environment); startup fails when incomplete.
+var maxio = MaxioSettings.Load(builder.Configuration);
+var maxioEu = string.Equals(maxio.Environment!.Trim(), MaxioAdvancedBilling.Servers.ServerEnvironment.Eu.Value, StringComparison.OrdinalIgnoreCase);
+if (!maxioEu && !string.Equals(maxio.Environment.Trim(), MaxioAdvancedBilling.Servers.ServerEnvironment.Us.Value, StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("Maxio:Environment must be US or EU.");
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.Timeout = TimeSpan.FromSeconds(10); // per attempt; the whole request is bounded by BillingService
+    options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials
+    {
+        Username = maxio.ApiKey!,
+        Password = "x" // the documented constant password for API-key Basic auth
+    };
+    options.Environment = maxioEu ? MaxioAdvancedBilling.Servers.ServerEnvironment.Eu : MaxioAdvancedBilling.Servers.ServerEnvironment.Us;
+    if (maxioEu) options.Server.Production.Eu.Site = maxio.Subdomain!; else options.Server.Production.Us.Site = maxio.Subdomain!;
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+    {
+        // optional override, used verbatim as the API base address
+        if (maxioEu) options.Server.Production.Eu.BaseUrl = maxio.BaseUrl; else options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+    }
+    // LogRequestBody stays at its default (off); the DI helper assigns the container's LoggerFactory.
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<BillingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
