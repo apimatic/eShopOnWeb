@@ -1,8 +1,11 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>		
 		<RootNamespace>Microsoft.eShopWeb.Infrastructure</RootNamespace>
 		<Nullable>enable</Nullable>
+		<!-- The PayPal Server SDK ships as source inside the paypal-server-sdk Claude Code plugin (it is not on NuGet).
+		     Override PayPalServerSdkProject (e.g. dotnet build -p:PayPalServerSdkProject=...) when the plugin lives elsewhere. -->
+		<PayPalServerSdkProject Condition="'$(PayPalServerSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\paypal-server-sdk\sdk\dotnet\src\PayPalServerSdk\PayPalServerSdk.csproj</PayPalServerSdkProject>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -14,6 +17,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+		<ProjectReference Include="$(PayPalServerSdkProject)" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
