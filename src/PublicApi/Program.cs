@@ -12,6 +12,9 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments.PayPal;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -29,6 +32,8 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+// PAYPAL_* environment variables map onto the PayPal: configuration keys (user-secrets / PayPal__* work as well).
+builder.Configuration.AddPayPalEnvironmentVariables();
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -44,6 +49,15 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+// Payments: PayPal gateway (refuses to start when PayPal:* settings are missing), durable operation claims and the
+// order-payment / saved-card / reconciliation services.
+builder.Services.AddPayPalPayments(builder.Configuration);
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IOperationClaimStore, OperationClaimStore>();
+builder.Services.AddScoped<OrderPaymentService>();
+builder.Services.AddScoped<SavedCardService>();
+builder.Services.AddScoped<ReconciliationService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);

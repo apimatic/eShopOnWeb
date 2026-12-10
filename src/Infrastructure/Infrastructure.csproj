@@ -12,8 +12,14 @@
 		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
 		<PackageReference Include="System.IdentityModel.Tokens.Jwt" />
 	</ItemGroup>
+	<PropertyGroup>
+		<!-- The PayPal Server SDK ships as source inside the paypal-server-sdk plugin (it is not on NuGet).
+		     Override PayPalServerSdkProject when the plugin is installed elsewhere. -->
+		<PayPalServerSdkProject Condition="'$(PayPalServerSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\paypal-server-sdk\sdk\dotnet\src\PayPalServerSdk\PayPalServerSdk.csproj</PayPalServerSdkProject>
+	</PropertyGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+		<ProjectReference Include="$(PayPalServerSdkProject)" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
