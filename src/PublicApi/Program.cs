@@ -1,17 +1,20 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
+using Microsoft.eShopWeb.ApplicationCore.Configuration;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -22,6 +25,10 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
+using PayPalServerSdk.Core.Configuration;
+using PayPalServerSdk.Servers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -50,6 +57,56 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
+
+var payPalSettings = builder.Configuration.GetSection("PayPal").Get<PayPalSettings>() ?? new PayPalSettings();
+var webBase = builder.Configuration["baseUrls:webBase"];
+if (!string.IsNullOrWhiteSpace(webBase))
+{
+    payPalSettings.ReturnUrl ??= new Uri(new Uri(webBase), "payment/return").ToString();
+    payPalSettings.CancelUrl ??= new Uri(new Uri(webBase), "payment/cancel").ToString();
+}
+var useOnlyInMemoryDatabase = bool.TryParse(builder.Configuration["UseOnlyInMemoryDatabase"], out var inMemory)
+                              && inMemory;
+ValidatePayPalSettings(payPalSettings, useOnlyInMemoryDatabase);
+builder.Services.AddSingleton(payPalSettings);
+
+builder.Services.AddPayPalServerSdkClient(options =>
+{
+    if (!string.IsNullOrWhiteSpace(payPalSettings.ClientId))
+    {
+        options.Oauth2 = new OAuth2ClientCredentials
+        {
+            ClientId = payPalSettings.ClientId,
+            ClientSecret = payPalSettings.ClientSecret
+        };
+    }
+
+    options.Environment = Enum.TryParse<ServerEnvironment>(payPalSettings.Environment, true, out var environment)
+        ? environment
+        : ServerEnvironment.Sandbox;
+
+    options.Timeout = TimeSpan.FromSeconds(30);
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        LogRequestHeaders = false,
+        LogResponseHeaders = false
+    };
+
+    if (!string.IsNullOrWhiteSpace(payPalSettings.BaseUrl))
+    {
+        options.Server.Default.Sandbox.BaseUrl = payPalSettings.BaseUrl!;
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddScoped<IPaymentGateway, PayPalPaymentGateway>();
+builder.Services.AddScoped<IPaymentClaimStore, PaymentClaimStore>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -177,5 +234,47 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void ValidatePayPalSettings(PayPalSettings settings, bool useOnlyInMemoryDatabase)
+{
+    var hasCredentials = !string.IsNullOrWhiteSpace(settings.ClientId)
+                         || !string.IsNullOrWhiteSpace(settings.ClientSecret);
+
+    if (useOnlyInMemoryDatabase && !hasCredentials)
+    {
+        // The in-memory provider is the test/development path. Existing API tests boot
+        // without PayPal credentials; the payment endpoints fail on use instead.
+        return;
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.ClientId))
+    {
+        throw new InvalidOperationException(
+            "PayPal:ClientId is not configured. Set PAYPAL_CLIENT_ID (or the PayPal:ClientId user-secret) before starting the app.");
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.ClientSecret))
+    {
+        throw new InvalidOperationException(
+            "PayPal:ClientSecret is not configured. Set PAYPAL_CLIENT_SECRET (or the PayPal:ClientSecret user-secret) before starting the app.");
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.Environment))
+    {
+        throw new InvalidOperationException(
+            "PayPal:Environment is not configured. Set PAYPAL_ENVIRONMENT (or the PayPal:Environment user-secret) before starting the app.");
+    }
+
+    if (!string.Equals(settings.Environment, "sandbox", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException("PayPal:Environment must be 'sandbox' for this build.");
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.Currency) || settings.Currency.Length != 3)
+    {
+        throw new InvalidOperationException(
+            "PayPal:Currency is not configured with a 3-letter ISO-4217 code. Set PAYPAL_CURRENCY (or the PayPal:Currency user-secret) before starting the app.");
+    }
+}
 
 public partial class Program { }
