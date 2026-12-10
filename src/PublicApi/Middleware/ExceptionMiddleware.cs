@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -31,6 +32,13 @@ public class ExceptionMiddleware
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         context.Response.ContentType = "application/json";
+
+        if (StudioErrors.TryTranslate(exception, context, out var studioStatus, out var studioReason))
+        {
+            context.Response.StatusCode = studioStatus;
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new { statusCode = studioStatus, error = studioReason, reason = studioReason }));
+            return;
+        }
 
         if (exception is DuplicateException duplicationException)
         {
