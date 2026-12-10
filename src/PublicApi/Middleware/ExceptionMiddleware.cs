@@ -32,7 +32,17 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is Microsoft.eShopWeb.PublicApi.StudioEndpoints.StudioException studioException)
+        {
+            context.Response.StatusCode = studioException.Status;
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                statusCode = studioException.Status,
+                message = studioException.Reason,
+                reason = studioException.Reason,
+            }));
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
