@@ -14,6 +14,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using Microsoft.Extensions.Options;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Servers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +54,32 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Mindbody (studio bookings). Settings come from the "Mindbody:" section only; the host refuses to start when
+// a credential part is missing or blank.
+builder.Services.AddOptions<MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(MindbodySettings.SECTION))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<MindbodySettings>, MindbodySettingsValidator>();
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    var settings = builder.Configuration.GetSection(MindbodySettings.SECTION).Get<MindbodySettings>() ?? new MindbodySettings();
+    options.ApiKey = settings.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(8);      // per attempt; the whole request is bounded in StudioService
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 2 };
+    if (!string.IsNullOrWhiteSpace(settings.BaseUrl))
+    {
+        options.Environment = ServerEnvironment.Production;
+        options.Server.Default.Production.BaseUrl = settings.BaseUrl;
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
