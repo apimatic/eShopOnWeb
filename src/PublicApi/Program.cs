@@ -14,6 +14,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using Microsoft.Extensions.Options;
+using MindbodyPublicApi;
+using MindbodyPublicApi.Servers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +54,31 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Mindbody (studio bookings). Settings come only from configuration (user-secrets / environment);
+// the host refuses to start when one is missing or blank.
+builder.Services.AddOptions<MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(MindbodySettings.SECTION))
+    .Validate(MindbodySettings.IsValid, MindbodySettings.INVALID_MESSAGE)
+    .ValidateOnStart();
+builder.Services.AddMindbodyPublicApiClient(options =>
+    {
+        var s = builder.Configuration.GetSection(MindbodySettings.SECTION).Get<MindbodySettings>() ?? new MindbodySettings();
+        if (!MindbodySettings.IsValid(s))
+            throw new InvalidOperationException(MindbodySettings.INVALID_MESSAGE);
+        options.ApiKey = s.ApiKey;
+        if (!string.IsNullOrWhiteSpace(s.BaseUrl))
+            options.Server.Default.Production.BaseUrl = s.BaseUrl; // used verbatim
+        options.Timeout = TimeSpan.FromSeconds(8);      // per attempt; the whole call is bounded in StudioGateway
+        options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 1 };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5), // a weeks-long process must see DNS changes
+    });
+builder.Services.AddSingleton<StudioTokenProvider>();
+builder.Services.AddScoped<StudioGateway>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
