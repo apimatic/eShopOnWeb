@@ -41,6 +41,19 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is Payments.PaymentException payment)
+        {
+            // caller-safe by construction: code + message (+ PayPal's correlation id), never an SDK type or URL
+            context.Response.StatusCode = payment.StatusCode;
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                statusCode = payment.StatusCode,
+                error = payment.Code,
+                message = payment.Message,
+                debugId = payment.DebugId,
+                outcomeUnknown = payment.Outcome == Payments.PaymentOutcome.Unknown,
+            }));
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
