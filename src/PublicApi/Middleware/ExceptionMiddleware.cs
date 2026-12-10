@@ -1,9 +1,11 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
+using System.Text.Json;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -32,7 +34,22 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is StudioException studio)
+        {
+            context.Response.StatusCode = studio.StatusCode;
+            if (studio.RetryAfterSeconds is int retry)
+                context.Response.Headers["Retry-After"] = retry.ToString();
+            await context.Response.WriteAsync(JsonSerializer.Serialize(
+                new StudioError(studio.Code, studio.Reason), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
+        else if (exception is BadHttpRequestException badRequest)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsync(JsonSerializer.Serialize(
+                new StudioError("bad_request", "The request could not be read: check the body and parameters."),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
