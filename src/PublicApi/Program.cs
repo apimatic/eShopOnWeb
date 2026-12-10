@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.StudioEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +51,17 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody)
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+builder.Services.AddOptions<MindbodySettings>()
+    .Bind(builder.Configuration.GetSection(MindbodySettings.SECTION))
+    .Validate(MindbodySettings.IsValid, "Mindbody:ApiKey, Mindbody:SiteId, Mindbody:Username and Mindbody:Password must all be set, and Mindbody:BaseUrl (when set) must be an absolute URL.")
+    .ValidateOnStart();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddSingleton<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
