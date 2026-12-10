@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
+using System.Net.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +53,27 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Studio bookings (Mindbody). Settings come from the "Mindbody:" section; the host refuses to start without them.
+var mindbodySettings = MindbodySettings.Load(builder.Configuration);
+builder.Services.AddSingleton(mindbodySettings);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    // Set explicitly (not read from the SDK's own environment variable) so a stray variable cannot stand in for config.
+    options.ApiKey = mindbodySettings.ApiKey;
+    options.Timeout = TimeSpan.FromSeconds(8);          // per attempt; a whole request is bounded by MindbodyGateway.RequestBudget
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 1 };   // reads only; the SDK never resends a POST on a failure
+    if (mindbodySettings.BaseUrl is not null)
+    {
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl; // verbatim
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<SiteClock>();
+builder.Services.AddScoped<StudioReads>();
+builder.Services.AddScoped<StudioBookings>();
+
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
