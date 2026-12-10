@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Studio;
+using MindbodyPublicApi;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +53,33 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Mindbody (studio bookings). The host refuses to start when a required setting is missing or blank.
+builder.Configuration.AddEnvironmentVariables();
+var mindbodySettings = MindbodySettings.LoadAndValidate(builder.Configuration);
+builder.Services.Configure<MindbodySettings>(builder.Configuration.GetSection(MindbodySettings.CONFIG_NAME));
+builder.Services.AddMindbodyPublicApiClient(options =>
+{
+    // The key is asked on every request, so a rotated key in configuration is picked up without a restart.
+    options.ApiKeyProvider = _ => ValueTask.FromResult<string?>(builder.Configuration["Mindbody:ApiKey"]);
+    // The mobile app resends when it hears nothing: keep every attempt, and so every request, short.
+    options.Timeout = TimeSpan.FromSeconds(8);
+    options.Retry = new MindbodyPublicApi.Core.Configuration.RetryOptions { MaxRetries = 2 };
+    if (!string.IsNullOrWhiteSpace(mindbodySettings.BaseUrl))
+    {
+        options.Server.Default.Production.BaseUrl = mindbodySettings.BaseUrl;
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)   // the client is a singleton: recycle connections so DNS changes are seen
+});
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<StaffTokenService>();
+builder.Services.AddSingleton<MindbodyGateway>();
+builder.Services.AddSingleton<SiteContext>();
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddScoped<StudioService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
