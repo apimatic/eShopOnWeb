@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Ardalis.GuardClauses;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
@@ -23,6 +23,12 @@ public class Order : BaseEntity, IAggregateRoot
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
+    /// <summary>
+    /// Where the order is in its payment/fulfilment lifecycle. Orders created before payments existed
+    /// (the storefront checkout) default to <see cref="OrderStatus.AwaitingPayment"/>.
+    /// </summary>
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
+
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
     // so OrderItems cannot be added from "outside the AggregateRoot" directly to the collection,
@@ -34,6 +40,43 @@ public class Order : BaseEntity, IAggregateRoot
     // It's much cheaper than .ToList() because it will not have to copy all items in a new collection. (Just one heap alloc for the wrapper instance)
     //https://msdn.microsoft.com/en-us/library/e78dcd75(v=vs.110).aspx 
     public IReadOnlyCollection<OrderItem> OrderItems => _orderItems.AsReadOnly();
+
+    public void MarkPaymentAuthorized()
+    {
+        if (Status != OrderStatus.AwaitingPayment && Status != OrderStatus.PaymentAuthorized)
+        {
+            throw new InvalidOperationException($"Order {Id} cannot be marked as paid while it is {Status}.");
+        }
+        Status = OrderStatus.PaymentAuthorized;
+    }
+
+    /// <summary>The held payment can no longer be used (declined, expired); the shopper must pay again.</summary>
+    public void ReturnToAwaitingPayment()
+    {
+        if (Status == OrderStatus.Fulfilled || Status == OrderStatus.Cancelled)
+        {
+            throw new InvalidOperationException($"Order {Id} is {Status} and cannot accept a new payment.");
+        }
+        Status = OrderStatus.AwaitingPayment;
+    }
+
+    public void MarkFulfilled()
+    {
+        if (Status != OrderStatus.PaymentAuthorized && Status != OrderStatus.Fulfilled)
+        {
+            throw new InvalidOperationException($"Order {Id} cannot be fulfilled while it is {Status}.");
+        }
+        Status = OrderStatus.Fulfilled;
+    }
+
+    public void MarkCancelled()
+    {
+        if (Status == OrderStatus.Fulfilled)
+        {
+            throw new InvalidOperationException($"Order {Id} has been fulfilled and cannot be cancelled.");
+        }
+        Status = OrderStatus.Cancelled;
+    }
 
     public decimal Total()
     {
