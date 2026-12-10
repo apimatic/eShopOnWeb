@@ -13,6 +13,10 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +54,35 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio billing: settings come from the "Maxio" configuration section (user-secrets / environment).
+var maxioSettings = MaxioSettings.Load(builder.Configuration);
+builder.Services.AddSingleton(maxioSettings);
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" };
+    options.Environment = string.Equals(maxioSettings.Environment, "EU", StringComparison.OrdinalIgnoreCase)
+        ? ServerEnvironment.Eu
+        : ServerEnvironment.Us;
+    if (options.Environment == ServerEnvironment.Eu)
+    {
+        options.Server.Production.Eu.Site = maxioSettings.Subdomain!;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl)) options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+    }
+    else
+    {
+        options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl)) options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    }
+
+    options.Timeout = TimeSpan.FromSeconds(15);
+    options.Logging = options.Logging with { LogRequestBody = false };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddScoped<MaxioBillingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
