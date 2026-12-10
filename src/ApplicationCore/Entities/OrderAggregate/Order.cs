@@ -44,4 +44,41 @@ public class Order : BaseEntity, IAggregateRoot
         }
         return total;
     }
+
+    /// <summary>Fulfilment state. Orders placed before payments existed read as <see cref="OrderStatus.AwaitingPayment"/>.</summary>
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
+    public DateTimeOffset? FulfilledAt { get; private set; }
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    /// <summary>The order's payment, created by the first payment attempt.</summary>
+    public Payment? Payment { get; private set; }
+
+    public Payment EnsurePayment(string currency, DateTimeOffset now)
+    {
+        Payment ??= new Payment(Total(), currency, now);
+        return Payment;
+    }
+
+    public void MarkPaymentAuthorized()
+    {
+        if (Status == OrderStatus.AwaitingPayment) Status = OrderStatus.PaymentAuthorized;
+    }
+
+    /// <summary>The hold was lost (declined after review, expired): the shopper has to pay again.</summary>
+    public void ReturnToAwaitingPayment()
+    {
+        if (Status == OrderStatus.PaymentAuthorized) Status = OrderStatus.AwaitingPayment;
+    }
+
+    public void MarkFulfilled(DateTimeOffset now)
+    {
+        Status = OrderStatus.Fulfilled;
+        FulfilledAt = now;
+    }
+
+    public void MarkCancelled(DateTimeOffset now)
+    {
+        Status = OrderStatus.Cancelled;
+        CancelledAt = now;
+    }
 }
