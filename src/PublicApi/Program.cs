@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
@@ -25,13 +26,36 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Deployment supplies the PayPal settings as environment variables; map them onto the
+// documented PayPal: configuration keys. Values are never written to the repository.
+var paypalEnvironment = new Dictionary<string, string?>();
+AddPayPalEnvironment("PayPal:ClientId", "PAYPAL_CLIENT_ID");
+AddPayPalEnvironment("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+AddPayPalEnvironment("PayPal:Environment", "PAYPAL_ENVIRONMENT");
+AddPayPalEnvironment("PayPal:Currency", "PAYPAL_CURRENCY");
+AddPayPalEnvironment("PayPal:BaseUrl", "PAYPAL_BASE_URL");
+if (paypalEnvironment.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalEnvironment);
+}
+
 builder.Services.AddEndpoints();
+builder.Services.AddHttpContextAccessor();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+builder.Services
+    .AddOptions<PayPalOptions>()
+    .Bind(builder.Configuration.GetSection(PayPalOptions.SectionName))
+    .ValidateDataAnnotations()
+    .Validate(
+        options => string.Equals(options.Environment, "sandbox", StringComparison.OrdinalIgnoreCase),
+        "PayPal:Environment must be 'sandbox'; this build targets the PayPal sandbox only.")
+    .ValidateOnStart();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
@@ -177,5 +201,14 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+void AddPayPalEnvironment(string configurationKey, string environmentVariable)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        paypalEnvironment[configurationKey] = value;
+    }
+}
 
 public partial class Program { }
