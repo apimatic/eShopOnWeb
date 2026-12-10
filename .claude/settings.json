@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\claude-runs\\brlooprafay-loop-06b6-r2g1-provider-owns-sets-maxio-sonnet55medium-006\\repo\\.claude\\hooks\\maxio-process-guard.ps1\"",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash|PowerShell"
+      },
+      {
+        "hooks": [
+          {
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\claude-runs\\brlooprafay-loop-06b6-r2g1-provider-owns-sets-maxio-sonnet55medium-006\\repo\\.claude\\hooks\\app-repo-guard.ps1\"",
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash|PowerShell|WebFetch|WebSearch"
+      }
+    ]
+  }
+}
