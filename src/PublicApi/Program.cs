@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -13,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +52,39 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio billing: the Maxio: section is validated at startup, so a missing key stops the host rather than the first call.
+builder.Configuration.AddEnvironmentVariables();
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.SECTION).Get<MaxioSettings>() ?? new MaxioSettings();
+maxioSettings.Validate();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey!.Trim(),
+        Password = "x", // Maxio: the API key is the user name, the password is the constant "x"
+    };
+    options.Environment = maxioSettings.ParseEnvironment();
+    options.Timeout = TimeSpan.FromSeconds(10); // per attempt; the whole call is bounded by MaxioGateway
+    var production = options.Server.Production;
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        // optional override: used verbatim as the base address
+        production.Us.BaseUrl = maxioSettings.BaseUrl;
+        production.Eu.BaseUrl = maxioSettings.BaseUrl;
+    }
+    else
+    {
+        production.Us.Site = maxioSettings.Subdomain!.Trim();
+        production.Eu.Site = maxioSettings.Subdomain!.Trim();
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddSingleton<MaxioGateway>();
+builder.Services.AddScoped<BillingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
