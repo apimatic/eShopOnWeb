@@ -1,0 +1,25 @@
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using MinimalApi.Endpoint;
+
+namespace Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
+
+/// <summary>
+/// Lists the subscription plans offered (Maxio product family)
+/// </summary>
+public class SubscriptionPlanListEndpoint : IEndpoint<IResult, SubscriptionFacade>
+{
+    public void AddRoute(IEndpointRouteBuilder app)
+    {
+        app.MapGet("api/subscription-plans",
+            [Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)]
+            async (SubscriptionFacade facade) => await HandleAsync(facade))
+            .Produces<PlanList>()
+            .WithTags("SubscriptionEndpoints");
+    }
+
+    public async Task<IResult> HandleAsync(SubscriptionFacade facade) => Results.Ok(await facade.ListPlansAsync());
+}
