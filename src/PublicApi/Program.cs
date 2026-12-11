@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using MaxioAdvancedBilling;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -121,6 +124,34 @@ builder.Services.AddSwaggerGen(c =>
                     }
             });
 });
+
+// Maxio subscription billing: settings come from the "Maxio:" section (user-secrets / environment); the host
+// refuses to start when a required value is missing.
+builder.Services.AddSingleton<IValidateOptions<MaxioSettings>, MaxioSettingsValidator>();
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.SectionName))
+    .ValidateOnStart();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        var maxio = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+        options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials
+        {
+            Username = maxio.ApiKey!,
+            Password = "x", // Maxio Basic auth: the API key is the username, the password is the constant "x"
+        };
+        options.Server.Production.Us.Site = maxio.Subdomain ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+            options.Server.Production.Us.BaseUrl = maxio.BaseUrl.TrimEnd('/'); // used verbatim as the API base address
+        options.Timeout = TimeSpan.FromSeconds(30); // per attempt; the whole-call budget is enforced in SubscriptionService
+        // Logging: Add...Client fills LoggerFactory from the container (so MAXIO_ADVANCED_BILLING_LOG is not armed);
+        // LogRequestBody stays at its default (off) because bodies carry customer data.
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 var app = builder.Build();
 
