@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +53,30 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio Advanced Billing (subscriptions). Credentials come from configuration (user-secrets / environment), never the repo.
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.CONFIG_NAME).Get<MaxioSettings>() ?? new MaxioSettings();
+maxioSettings.Validate(); // fail fast at startup, naming only the missing keys
+builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(maxioSettings));
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" };
+    options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    options.Server.Production.Eu.Site = maxioSettings.Subdomain!;
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+    }
+    options.Timeout = TimeSpan.FromSeconds(10); // per attempt; the service enforces a 30s total budget
+    // Under DI the SDK fills Logging.LoggerFactory from the container (so MAXIO_ADVANCED_BILLING_LOG is ignored);
+    // LogRequestBody stays at its default (off) because request bodies carry personal data.
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddScoped<SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
