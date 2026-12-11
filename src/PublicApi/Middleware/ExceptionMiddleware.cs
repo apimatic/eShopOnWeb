@@ -32,7 +32,16 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = BillingStatusCode(billingException.Kind);
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -51,4 +60,18 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    /// <summary>
+    /// Billing failures keep their meaning on the wire: the caller's mistakes are 4xx, an unsettled write is 202,
+    /// and provider/configuration problems are 5xx (never passed through as the caller's 401/403/429).
+    /// </summary>
+    internal static int BillingStatusCode(BillingFailureKind kind) => kind switch
+    {
+        BillingFailureKind.InvalidRequest => StatusCodes.Status400BadRequest,
+        BillingFailureKind.Conflict => StatusCodes.Status409Conflict,
+        BillingFailureKind.Rejected => StatusCodes.Status422UnprocessableEntity,
+        BillingFailureKind.OutcomePending => StatusCodes.Status202Accepted,
+        BillingFailureKind.Unavailable => StatusCodes.Status503ServiceUnavailable,
+        _ => StatusCodes.Status502BadGateway,
+    };
 }

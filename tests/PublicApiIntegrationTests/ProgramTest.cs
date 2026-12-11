@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PublicApiIntegrationTests.Billing;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -7,7 +8,8 @@ namespace PublicApiIntegrationTests;
 [TestClass]
 public class ProgramTest
 {
-    private static WebApplicationFactory<Program> _application = new();
+    // Maxio is faked at the SDK's HttpClient seam: no test needs real credentials or reaches the network.
+    private static WebApplicationFactory<Program> _application = MaxioTestHost.Create(new FakeMaxio(MaxioTestHost.TestFamilyHandle));
 
     public static HttpClient NewClient
     {
@@ -20,7 +22,7 @@ public class ProgramTest
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
     {
-        _application = new WebApplicationFactory<Program>();
+        _application = MaxioTestHost.Create(new FakeMaxio(MaxioTestHost.TestFamilyHandle));
 
     }
 }
