@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.Extensions.Configuration;
@@ -20,6 +20,9 @@ public static class Dependencies
         {
             services.AddDbContext<CatalogContext>(c =>
                c.UseInMemoryDatabase("Catalog"));
+
+            services.AddDbContext<SubscriptionContext>(c =>
+               c.UseInMemoryDatabase("Subscriptions"));
          
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseInMemoryDatabase("Identity"));
@@ -31,6 +34,11 @@ public static class Dependencies
             // https://www.microsoft.com/en-us/download/details.aspx?id=54284
             services.AddDbContext<CatalogContext>(c =>
                 c.UseSqlServer(configuration.GetConnectionString("CatalogConnection")));
+
+            // Subscription mapping store (own database; created on startup with EnsureCreated)
+            services.AddDbContext<SubscriptionContext>(c =>
+                c.UseSqlServer(configuration.GetConnectionString("SubscriptionConnection")
+                    ?? configuration.GetConnectionString("CatalogConnection")));
 
             // Add Identity DbContext
             services.AddDbContext<AppIdentityDbContext>(options =>
