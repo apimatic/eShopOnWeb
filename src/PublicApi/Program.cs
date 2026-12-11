@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.MaxioEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +51,9 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Billing: refuses to start when Maxio:ApiKey / Maxio:Subdomain are missing.
+var maxioSettings = builder.Services.AddMaxioBilling(builder.Configuration);
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -125,6 +129,14 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 app.Logger.LogInformation("PublicApi App created...");
+
+if (!maxioSettings.EnvironmentRecognized)
+{
+    app.Logger.LogWarning("Maxio:Environment is not Us or Eu; using Us.");
+}
+
+// Build the billing client now so a bad configuration stops the host at startup.
+app.Services.GetRequiredService<MaxioAdvancedBilling.MaxioAdvancedBillingClient>();
 
 app.Logger.LogInformation("Seeding Database...");
 
