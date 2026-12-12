@@ -1,8 +1,18 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-	<PropertyGroup>		
+	<PropertyGroup>
 		<RootNamespace>Microsoft.eShopWeb.Infrastructure</RootNamespace>
 		<Nullable>enable</Nullable>
+	</PropertyGroup>
+
+	<!--
+		The Maxio Advanced Billing .NET SDK is not published to NuGet; it ships as source inside the
+		"maxio" Claude Code plugin. The default path below points at this machine's plugin install.
+		On another machine, install the plugin and pass its location instead, e.g.
+		  dotnet build -p:MaxioSdkProject=<plugin-root>/sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj
+	-->
+	<PropertyGroup>
+		<MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -14,6 +24,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+		<ProjectReference Include="$(MaxioSdkProject)" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />

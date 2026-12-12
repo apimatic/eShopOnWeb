@@ -32,7 +32,17 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is BillingException billingException)
+        {
+            var (status, message) = MapBillingFailure(billingException);
+            context.Response.StatusCode = status;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = status,
+                Message = message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -51,4 +61,20 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    /// <summary>
+    /// Billing failures → caller-facing status. Caller mistakes keep a 4xx they can act on; our own
+    /// credentials/configuration and provider outages are never presented as the caller's fault.
+    /// Messages are the caller-safe ones carried by <see cref="BillingException"/>.
+    /// </summary>
+    internal static (int Status, string Message) MapBillingFailure(BillingException exception) => exception switch
+    {
+        UnknownSubscriptionPlanException e => ((int)HttpStatusCode.BadRequest, e.Message),
+        BillingProviderException { Kind: BillingFailureKind.Rejected } e => ((int)HttpStatusCode.UnprocessableEntity, e.Message),
+        BillingProviderException { Kind: BillingFailureKind.Unavailable or BillingFailureKind.OutcomeUnknown } e
+            => ((int)HttpStatusCode.ServiceUnavailable, e.Message),
+        BillingProviderException { Kind: BillingFailureKind.Misconfigured }
+            => ((int)HttpStatusCode.BadGateway, "Subscription billing is temporarily unavailable."),
+        _ => ((int)HttpStatusCode.InternalServerError, "Unexpected billing error."),
+    };
 }
