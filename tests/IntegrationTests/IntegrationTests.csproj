@@ -22,7 +22,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructure\Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\MaxioBilling\MaxioBilling.csproj" />
     <ProjectReference Include="..\UnitTests\UnitTests.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\FakeMaxio.cs" Link="Shared\FakeMaxio.cs" />
   </ItemGroup>
 
   <ItemGroup>
