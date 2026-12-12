@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\claude-runs\\brlooprafay-loop-06b6-r4g3-opus55high-control-maxio-opus55high-010\\repo\\.claude\\hooks\\maxio-process-guard.ps1\""
+          }
+        ]
+      },
+      {
+        "matcher": "WebSearch|WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\claude-runs\\brlooprafay-loop-06b6-r4g3-opus55high-control-maxio-opus55high-010\\repo\\.claude\\hooks\\maxio-web-guard.ps1\""
+          }
+        ]
+      }
+    ]
+  }
+}
