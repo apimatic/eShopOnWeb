@@ -21,7 +21,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Identity.UI" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" >
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -35,6 +35,23 @@
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
   </ItemGroup>
+
+  <!--
+    Maxio Advanced Billing .NET SDK. It is not on NuGet: it ships as source inside the "maxio" Claude Code plugin.
+    The default path points at this machine's plugin install; elsewhere pass -p:MaxioSdkProject=<path to MaxioAdvancedBilling.csproj>
+    (or set the MaxioSdkProject environment variable).
+  -->
+  <PropertyGroup>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MaxioSdkProject)" />
+  </ItemGroup>
+
+  <Target Name="CheckMaxioSdkProject" BeforeTargets="ResolveProjectReferences" Condition="!Exists('$(MaxioSdkProject)')">
+    <Error Text="Maxio SDK project not found at '$(MaxioSdkProject)'. Install the maxio plugin or pass -p:MaxioSdkProject=&lt;path to MaxioAdvancedBilling.csproj&gt;." />
+  </Target>
 
 
 </Project>
