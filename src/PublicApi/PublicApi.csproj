@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup> 
     <RootNamespace>Microsoft.eShopWeb.PublicApi</RootNamespace>
@@ -32,9 +32,29 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="PublicApiIntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
   </ItemGroup>
+
+  <!--
+    Maxio Advanced Billing .NET SDK. It is not published to NuGet: it ships as source inside the
+    "maxio" Claude Code plugin. The default path points at this machine's plugin install; on another
+    machine (or CI) pass -p:MaxioSdkProjectPath=<path-to>/MaxioAdvancedBilling.csproj or set the
+    MaxioSdkProjectPath environment variable.
+  -->
+  <PropertyGroup>
+    <MaxioSdkProjectPath Condition="'$(MaxioSdkProjectPath)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProjectPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MaxioSdkProjectPath)" />
+  </ItemGroup>
+  <Target Name="EnsureMaxioSdkPresent" BeforeTargets="ResolveProjectReferences;CollectPackageReferences">
+    <Error Condition="!Exists('$(MaxioSdkProjectPath)')" Text="Maxio Advanced Billing SDK project not found at '$(MaxioSdkProjectPath)'. Install the maxio plugin or set MaxioSdkProjectPath." />
+  </Target>
 
 
 </Project>
