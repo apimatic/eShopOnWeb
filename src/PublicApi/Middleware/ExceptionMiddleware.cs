@@ -32,7 +32,27 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is SubscriptionBillingException billingException)
+        {
+            context.Response.StatusCode = billingException.Failure switch
+            {
+                SubscriptionBillingFailure.UnknownPlan => (int)HttpStatusCode.BadRequest,
+                SubscriptionBillingFailure.Rejected => (int)HttpStatusCode.UnprocessableEntity,
+                SubscriptionBillingFailure.Throttled => (int)HttpStatusCode.ServiceUnavailable,
+                SubscriptionBillingFailure.CatalogIncomplete => (int)HttpStatusCode.ServiceUnavailable,
+                _ => (int)HttpStatusCode.BadGateway,
+            };
+            // Only the caller-safe message (plus the provider's validation messages) reaches the wire.
+            var message = billingException.ProviderErrors.Count == 0
+                ? billingException.Message
+                : $"{billingException.Message} {string.Join(" ", billingException.ProviderErrors)}";
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
