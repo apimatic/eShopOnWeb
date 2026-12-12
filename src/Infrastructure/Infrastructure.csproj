@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>		
 		<RootNamespace>Microsoft.eShopWeb.Infrastructure</RootNamespace>
@@ -14,6 +14,18 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+	</ItemGroup>
+	<!--
+	  Maxio Advanced Billing .NET SDK. It is not published to NuGet: it ships as source inside the
+	  "maxio" Claude Code plugin. MaxioSdkRoot defaults to where that plugin sits relative to this clone
+	  on the machine it was developed on; override it per machine/CI (environment variable or
+	  /p:MaxioSdkRoot=...) to point at your copy of <plugin-root>/sdk/dotnet.
+	-->
+	<PropertyGroup>
+		<MaxioSdkRoot Condition="'$(MaxioSdkRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet</MaxioSdkRoot>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="$(MaxioSdkRoot)\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
