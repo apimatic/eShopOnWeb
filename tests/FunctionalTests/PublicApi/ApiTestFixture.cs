@@ -1,4 +1,6 @@
-﻿using Microsoft.AspNetCore.Hosting;
+﻿using System.Collections.Generic;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
@@ -16,6 +18,16 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+
+        // PublicApi refuses to start without Maxio settings; these placeholders are not credentials and
+        // point at a non-resolvable host, so no test can reach a real Maxio site.
+        builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Maxio:ApiKey"] = "placeholder-not-a-real-key",
+            ["Maxio:Subdomain"] = "test-site",
+            ["Maxio:ProductFamilyHandle"] = "test-family",
+            ["Maxio:BaseUrl"] = "https://maxio.test.invalid",
+        }));
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>
