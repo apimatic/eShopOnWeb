@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>    
     <Nullable>enable</Nullable>
@@ -27,6 +27,11 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared in-process Maxio stand-in (also used by IntegrationTests). -->
+    <Compile Include="..\IntegrationTests\Billing\FakeMaxioServer.cs" Link="SubscriptionEndpoints\FakeMaxioServer.cs" />
   </ItemGroup>
 
   <ItemGroup>
