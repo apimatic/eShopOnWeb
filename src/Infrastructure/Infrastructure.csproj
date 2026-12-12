@@ -15,6 +15,22 @@
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
 	</ItemGroup>
+
+	<!--
+	  Maxio Advanced Billing .NET SDK. It is not published to NuGet: it ships as source inside the
+	  "maxio" Claude Code plugin. The default path assumes the plugin sits beside this clone; on another
+	  machine or a CI runner pass the location explicitly, e.g.
+	    dotnet build -p:MaxioSdkProject=C:\path\to\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj
+	-->
+	<PropertyGroup>
+		<MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="$(MaxioSdkProject)" />
+	</ItemGroup>
+	<Target Name="EnsureMaxioSdkProject" BeforeTargets="ResolveProjectReferences;CollectPackageReferences" Condition="!Exists('$(MaxioSdkProject)')">
+		<Error Text="Maxio Advanced Billing SDK project not found at '$(MaxioSdkProject)'. Install the maxio plugin and pass -p:MaxioSdkProject=&lt;path to MaxioAdvancedBilling.csproj&gt;." />
+	</Target>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
 	</ItemGroup>
