@@ -6,6 +6,7 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
     <Nullable>enable</Nullable>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,6 +35,9 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <!-- Maxio Advanced Billing .NET SDK: ships as source inside the maxio Claude Code plugin (not on NuGet).
+         Override MaxioSdkProject (e.g. dotnet build -p:MaxioSdkProject=...) where the plugin lives elsewhere. -->
+    <ProjectReference Include="$(MaxioSdkProject)" />
   </ItemGroup>
 
 
