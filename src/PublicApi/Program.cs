@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -13,6 +18,7 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,6 +50,72 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+var maxioEnvironmentValues = new Dictionary<string, string?>();
+void MapMaxioEnvironment(string configurationKey, string environmentVariable)
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[configurationKey]))
+    {
+        maxioEnvironmentValues[configurationKey] = Environment.GetEnvironmentVariable(environmentVariable);
+    }
+}
+
+MapMaxioEnvironment("Maxio:ApiKey", "MAXIO_API_KEY");
+MapMaxioEnvironment("Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN");
+MapMaxioEnvironment("Maxio:Environment", "MAXIO_ENVIRONMENT");
+if (maxioEnvironmentValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentValues);
+}
+
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioOptions>() ?? new MaxioOptions();
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey))
+{
+    throw new InvalidOperationException(
+        "Maxio:ApiKey is not configured. Set it with .NET user-secrets or the MAXIO_API_KEY environment variable.");
+}
+
+if (string.IsNullOrWhiteSpace(maxioSettings.Subdomain))
+{
+    throw new InvalidOperationException(
+        "Maxio:Subdomain is not configured. Set it with .NET user-secrets or the MAXIO_SITE_SUBDOMAIN environment variable.");
+}
+
+var maxioEnvironment = maxioSettings.Environment?.Trim().ToUpperInvariant();
+if (maxioEnvironment is not ("US" or "EU"))
+{
+    throw new InvalidOperationException(
+        "Maxio:Environment must be US or EU. Set it with .NET user-secrets or the MAXIO_ENVIRONMENT environment variable.");
+}
+
+var maxioServerEnvironment = maxioEnvironment == "EU" ? ServerEnvironment.Eu : ServerEnvironment.Us;
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddScoped<MaxioBillingService>();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey,
+        Password = "x"
+    };
+    options.Environment = maxioServerEnvironment;
+    options.Timeout = TimeSpan.FromSeconds(15);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+    options.Server.Production.Us.Site = maxioSettings.Subdomain;
+    options.Server.Production.Eu.Site = maxioSettings.Subdomain;
+
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
