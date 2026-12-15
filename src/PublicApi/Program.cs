@@ -13,6 +13,7 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.MaxioBilling;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,6 +85,31 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// The sandbox credentials are supplied under the MAXIO_* variables; bridge them onto the
+// Maxio: configuration keys the integration binds, without writing any value into the repo.
+var maxioEnvironmentBridge = new Dictionary<string, string?>();
+void BridgeMaxioEnvironment(string key, string variable)
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[key]))
+    {
+        var value = Environment.GetEnvironmentVariable(variable);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            maxioEnvironmentBridge[key] = value;
+        }
+    }
+}
+
+BridgeMaxioEnvironment("Maxio:ApiKey", "MAXIO_API_KEY");
+BridgeMaxioEnvironment("Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN");
+BridgeMaxioEnvironment("Maxio:Environment", "MAXIO_ENVIRONMENT");
+if (maxioEnvironmentBridge.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentBridge);
+}
+
+builder.Services.AddMaxioBilling(builder.Configuration);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
