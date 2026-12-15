@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -13,6 +18,7 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,6 +30,8 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Configuration.AddUserSecrets<Program>(optional: true);
 
 builder.Services.AddEndpoints();
 
@@ -44,6 +52,60 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+var maxioSettings = builder.Configuration.GetSection(MaxioOptions.SectionName).Get<MaxioOptions>() ?? new MaxioOptions();
+// The named sandbox variables are a fallback only for keys the configuration section does not supply.
+maxioSettings.ApiKey ??= Environment.GetEnvironmentVariable("MAXIO_API_KEY");
+maxioSettings.Subdomain ??= Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN");
+maxioSettings.Environment ??= Environment.GetEnvironmentVariable("MAXIO_ENVIRONMENT");
+maxioSettings.BaseUrl ??= Environment.GetEnvironmentVariable("MAXIO_BASE_URL");
+MaxioOptions.Validate(maxioSettings);
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddScoped<MaxioBillingService>();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey!,
+        Password = "x"
+    };
+    options.Environment = string.Equals(maxioSettings.Environment, "EU", StringComparison.OrdinalIgnoreCase)
+        ? ServerEnvironment.Eu
+        : ServerEnvironment.Us;
+    options.Timeout = TimeSpan.FromSeconds(30);
+    options.Retry = new RetryOptions { MaxRetries = 2 };
+    options.Logging = options.Logging with { LogRequestBody = false };
+
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        var baseUrl = maxioSettings.BaseUrl.TrimEnd('/');
+        if (options.Environment == ServerEnvironment.Eu)
+        {
+            options.Server.Production.Eu.BaseUrl = baseUrl;
+        }
+        else
+        {
+            options.Server.Production.Us.BaseUrl = baseUrl;
+        }
+    }
+    else
+    {
+        var site = MaxioOptions.NormalizeSubdomain(maxioSettings.Subdomain);
+        if (options.Environment == ServerEnvironment.Eu)
+        {
+            options.Server.Production.Eu.Site = site;
+        }
+        else
+        {
+            options.Server.Production.Us.Site = site;
+        }
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
