@@ -1,6 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
+using System.Threading;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -13,15 +15,22 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Configuration;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
+using PayPalServerSdk.Core.Configuration;
+using PayPalServerSdk.Servers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -84,6 +93,101 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var payPalEnvOverrides = new Dictionary<string, string?>();
+AddPayPalEnvironmentOverride("PayPal:ClientId", "PAYPAL_CLIENT_ID");
+AddPayPalEnvironmentOverride("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+AddPayPalEnvironmentOverride("PayPal:Environment", "PAYPAL_ENVIRONMENT");
+AddPayPalEnvironmentOverride("PayPal:Currency", "PAYPAL_CURRENCY");
+AddPayPalEnvironmentOverride("PayPal:BaseUrl", "PAYPAL_BASEURL", "PAYPAL_BASE_URL");
+if (payPalEnvOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvOverrides);
+}
+
+builder.Services.Configure<PayPalSettings>(builder.Configuration.GetSection("PayPal"));
+var payPalSettings = builder.Configuration.GetSection("PayPal").Get<PayPalSettings>() ?? new PayPalSettings();
+ValidatePayPalSettings(payPalSettings);
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient("PayPalServerSdkClient", client => client.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+builder.Services.AddSingleton(sp =>
+{
+    var settings = sp.GetRequiredService<IOptions<PayPalSettings>>().Value;
+    var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
+    var options = new PayPalServerSdkClientOptions
+    {
+        Environment = ServerEnvironment.Sandbox,
+        Oauth2 = new OAuth2ClientCredentials
+        {
+            ClientId = settings.ClientId,
+            ClientSecret = settings.ClientSecret
+        },
+        Timeout = TimeSpan.FromSeconds(20),
+        Logging = new LoggingOptions
+        {
+            LoggerFactory = loggerFactory,
+            LogRequestBody = false,
+            LogRequestHeaders = false,
+            LogResponseHeaders = false
+        }
+    };
+    if (!string.IsNullOrWhiteSpace(settings.BaseUrl))
+    {
+        options.Server.Default.Sandbox.BaseUrl = settings.BaseUrl;
+    }
+
+    var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("PayPalServerSdkClient");
+    return new PayPalServerSdkClient(httpClient, options);
+});
+builder.Services.AddScoped<PayPalPaymentService>();
+
+void AddPayPalEnvironmentOverride(string configurationKey, params string[] environmentVariableNames)
+{
+    if (!string.IsNullOrWhiteSpace(builder.Configuration[configurationKey]))
+    {
+        return;
+    }
+
+    foreach (var environmentVariableName in environmentVariableNames)
+    {
+        var value = Environment.GetEnvironmentVariable(environmentVariableName);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            payPalEnvOverrides[configurationKey] = value;
+            return;
+        }
+    }
+}
+
+static void ValidatePayPalSettings(PayPalSettings settings)
+{
+    if (string.IsNullOrWhiteSpace(settings.ClientId))
+    {
+        throw new InvalidOperationException("PayPal:ClientId is not configured. Set PAYPAL_CLIENT_ID, user-secrets, or your secret store before starting the app.");
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.ClientSecret))
+    {
+        throw new InvalidOperationException("PayPal:ClientSecret is not configured. Set PAYPAL_CLIENT_SECRET, user-secrets, or your secret store before starting the app.");
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.Currency))
+    {
+        throw new InvalidOperationException("PayPal:Currency is not configured. Set PAYPAL_CURRENCY, user-secrets, or your secret store before starting the app.");
+    }
+
+    if (!string.IsNullOrWhiteSpace(settings.Environment)
+        && !string.Equals(settings.Environment.Trim(), "sandbox", StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException("PayPal:Environment must be 'sandbox' for this build.");
+    }
+}
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -179,3 +283,4 @@ app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
 
 public partial class Program { }
+
