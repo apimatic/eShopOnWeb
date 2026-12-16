@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Ardalis.GuardClauses;
+using Microsoft.eShopWeb.ApplicationCore.Entities.PaymentAggregate;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 
 namespace Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate;
@@ -20,8 +21,10 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
-    public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
+    public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.UtcNow;
     public Address ShipToAddress { get; private set; }
+    public PaymentState PaymentStatus { get; private set; } = PaymentState.AwaitingPayment;
+    public FulfilmentState FulfilmentStatus { get; private set; } = FulfilmentState.NotFulfilled;
 
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
@@ -43,5 +46,27 @@ public class Order : BaseEntity, IAggregateRoot
             total += item.UnitPrice * item.Units;
         }
         return total;
+    }
+
+    public void MarkAuthorized()
+    {
+        PaymentStatus = PaymentState.Authorized;
+    }
+
+    public void MarkFulfilled()
+    {
+        PaymentStatus = PaymentState.Captured;
+        FulfilmentStatus = FulfilmentState.Fulfilled;
+    }
+
+    public void MarkCancelled()
+    {
+        PaymentStatus = PaymentState.Cancelled;
+        FulfilmentStatus = FulfilmentState.Cancelled;
+    }
+
+    public void MarkRefundedState(bool fullyRefunded)
+    {
+        PaymentStatus = fullyRefunded ? PaymentState.Refunded : PaymentState.PartiallyRefunded;
     }
 }
