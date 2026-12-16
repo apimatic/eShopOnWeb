@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -29,7 +29,30 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddUserSecrets<Program>(optional: true);
 builder.Logging.AddConsole();
+
+var payPalEnvironmentMappings = new Dictionary<string, string>
+{
+    ["PayPal:ClientId"] = "PAYPAL_CLIENT_ID",
+    ["PayPal:ClientSecret"] = "PAYPAL_CLIENT_SECRET",
+    ["PayPal:Environment"] = "PAYPAL_ENVIRONMENT",
+    ["PayPal:Currency"] = "PAYPAL_CURRENCY",
+    ["PayPal:BaseUrl"] = "PAYPAL_BASE_URL"
+};
+var payPalEnvironmentValues = new Dictionary<string, string?>();
+foreach (var mapping in payPalEnvironmentMappings)
+{
+    var value = Environment.GetEnvironmentVariable(mapping.Value);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        payPalEnvironmentValues[mapping.Key] = value;
+    }
+}
+if (payPalEnvironmentValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentValues);
+}
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
@@ -160,6 +183,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -179,3 +203,9 @@ app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
 
 public partial class Program { }
+
+
+
+
+
+

@@ -41,5 +41,18 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         });
 
         builder.Navigation(x => x.ShipToAddress).IsRequired();
+
+        builder.Property(b => b.PayPalOrderId).HasMaxLength(64);
+        builder.Property(b => b.PaymentReference).HasMaxLength(64);
+        builder.Property(b => b.PayPalAuthorizationId).HasMaxLength(64);
+        builder.Property(b => b.PayPalAuthorizationStatus).HasMaxLength(32);
+        builder.Property(b => b.PayPalCaptureId).HasMaxLength(64);
+        builder.Property(b => b.PayPalCaptureStatus).HasMaxLength(32);
+        builder.Property(b => b.Currency).HasMaxLength(3);
+
+        builder.Property(b => b.CapturedAmount).HasColumnType("decimal(18,2)");
+        builder.Property(b => b.PayPalFee).HasColumnType("decimal(18,2)");
+        builder.Property(b => b.NetAmount).HasColumnType("decimal(18,2)");
+        builder.Property(b => b.RefundedAmount).HasColumnType("decimal(18,2)");
     }
 }

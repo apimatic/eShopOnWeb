@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
@@ -41,6 +42,33 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is PaymentException paymentException)
+        {
+            context.Response.StatusCode = paymentException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = paymentException.Message
+            }.ToString());
+        }
+        else if (exception is PayPalApiException payPalException)
+        {
+            context.Response.StatusCode = MapPayPalStatusCode(payPalException.PayPalStatusCode);
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = payPalException.Message
+            }.ToString());
+        }
+        else if (exception is JsonException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "The request body is not valid JSON."
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -50,5 +78,17 @@ public class ExceptionMiddleware
                 Message = exception.Message
             }.ToString());
         }
+    }
+
+    private static int MapPayPalStatusCode(int payPalStatusCode)
+    {
+        return payPalStatusCode switch
+        {
+            400 => (int)HttpStatusCode.BadRequest,
+            404 => (int)HttpStatusCode.NotFound,
+            409 => (int)HttpStatusCode.Conflict,
+            422 => (int)HttpStatusCode.UnprocessableEntity,
+            _ => (int)HttpStatusCode.BadGateway
+        };
     }
 }
