@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
@@ -40,6 +41,17 @@ public class ExceptionMiddleware
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
             }.ToString());
+        }
+        else if (exception is PaymentOperationException paymentException)
+        {
+            context.Response.StatusCode = paymentException.StatusCode;
+            var payload = JsonSerializer.Serialize(new
+            {
+                statusCode = paymentException.StatusCode,
+                message = paymentException.Message,
+                code = paymentException.Code
+            });
+            await context.Response.WriteAsync(payload);
         }
         else
         {

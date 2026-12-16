@@ -1,17 +1,21 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
+using Microsoft.eShopWeb.ApplicationCore.Configuration;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
+using Microsoft.eShopWeb.Infrastructure.Payments.PayPal;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -31,7 +35,24 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+var paypalEnvironmentConfiguration = new Dictionary<string, string?>();
+AddPayPalEnvironmentMapping(paypalEnvironmentConfiguration, "PAYPAL_CLIENT_ID", "PayPal:ClientId");
+AddPayPalEnvironmentMapping(paypalEnvironmentConfiguration, "PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+AddPayPalEnvironmentMapping(paypalEnvironmentConfiguration, "PAYPAL_ENVIRONMENT", "PayPal:Environment");
+AddPayPalEnvironmentMapping(paypalEnvironmentConfiguration, "PAYPAL_CURRENCY", "PayPal:Currency");
+if (paypalEnvironmentConfiguration.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalEnvironmentConfiguration);
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection(PayPalOptions.SectionName));
+builder.Services.AddSingleton<IPayPalClient>(sp => new PayPalClient(
+    new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PayPalOptions>>(),
+    sp.GetRequiredService<ILogger<PayPalClient>>()));
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
@@ -177,5 +198,17 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddPayPalEnvironmentMapping(
+    Dictionary<string, string?> target,
+    string environmentVariable,
+    string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        target[configurationKey] = value;
+    }
+}
 
 public partial class Program { }

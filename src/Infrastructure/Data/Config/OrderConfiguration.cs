@@ -16,6 +16,47 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
             .IsRequired()
             .HasMaxLength(256);
 
+        builder.Property(b => b.Status)
+            .IsRequired()
+            .HasMaxLength(50);
+
+        builder.Property(b => b.PaymentStatus)
+            .IsRequired()
+            .HasMaxLength(50);
+
+        builder.Property(b => b.Currency)
+            .HasMaxLength(10);
+
+        builder.Property(b => b.InvoiceId)
+            .HasMaxLength(127);
+
+        builder.Property(b => b.PayPalOrderId)
+            .HasMaxLength(64);
+
+        builder.Property(b => b.AuthorizationId)
+            .HasMaxLength(64);
+
+        builder.Property(b => b.AuthorizationStatus)
+            .HasMaxLength(50);
+
+        builder.Property(b => b.CaptureId)
+            .HasMaxLength(64);
+
+        builder.Property(b => b.CaptureStatus)
+            .HasMaxLength(50);
+
+        builder.Property(b => b.CapturedAmount)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(b => b.PayPalFee)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(b => b.NetAmount)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(b => b.RefundedAmount)
+            .HasColumnType("decimal(18,2)");
+
         builder.OwnsOne(o => o.ShipToAddress, a =>
         {
             a.WithOwner();
