@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +24,10 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
+using PayPalServerSdk.Core.Configuration;
+using PayPalServerSdk.Servers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -30,6 +36,56 @@ builder.Services.AddEndpoints();
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
+
+var paypalEnvironmentValues = new Dictionary<string, string?>();
+void MapPayPalEnvironmentVariable(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        paypalEnvironmentValues[configurationKey] = value;
+    }
+}
+MapPayPalEnvironmentVariable("PAYPAL_CLIENT_ID", "PayPal:ClientId");
+MapPayPalEnvironmentVariable("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+MapPayPalEnvironmentVariable("PAYPAL_ENVIRONMENT", "PayPal:Environment");
+MapPayPalEnvironmentVariable("PAYPAL_CURRENCY", "PayPal:Currency");
+if (paypalEnvironmentValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalEnvironmentValues);
+}
+
+var paypalOptions = builder.Configuration.GetSection("PayPal").Get<PayPalOptions>() ?? new PayPalOptions();
+PayPalOptions.Validate(paypalOptions);
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddSingleton(paypalOptions);
+builder.Services.AddPayPalServerSdkClient(options =>
+    {
+        options.Oauth2 = new OAuth2ClientCredentials
+        {
+            ClientId = paypalOptions.ClientId,
+            ClientSecret = paypalOptions.ClientSecret
+        };
+        options.Environment = ServerEnvironment.Sandbox;
+        options.Timeout = TimeSpan.FromSeconds(30);
+        options.Retry = new RetryOptions();
+        options.Logging = new LoggingOptions
+        {
+            LogRequestHeaders = false,
+            LogResponseHeaders = false,
+            LogRequestBody = false
+        };
+        if (!string.IsNullOrWhiteSpace(paypalOptions.BaseUrl))
+        {
+            options.Server.Default.Sandbox.BaseUrl = paypalOptions.BaseUrl!;
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddSingleton<OrderLockProvider>();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
@@ -159,6 +215,8 @@ app.UseHttpsRedirection();
 app.UseRouting();
 
 app.UseCors(CORS_POLICY);
+
+app.UseAuthentication();
 
 app.UseAuthorization();
 
