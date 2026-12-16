@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using Microsoft.eShopWeb.PublicApi.PayPal;
+using Microsoft.eShopWeb.PublicApi.Reconciliation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +26,10 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
+using PayPalServerSdk.Core.Configuration;
+using PayPalServerSdk.Servers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,7 +39,47 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+MapEnvironmentSetting(builder.Configuration, "PayPal:ClientId", "PAYPAL_CLIENT_ID");
+MapEnvironmentSetting(builder.Configuration, "PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+MapEnvironmentSetting(builder.Configuration, "PayPal:Environment", "PAYPAL_ENVIRONMENT");
+MapEnvironmentSetting(builder.Configuration, "PayPal:Currency", "PAYPAL_CURRENCY");
+MapEnvironmentSetting(builder.Configuration, "PayPal:BaseUrl", "PAYPAL_BASE_URL");
+
+var payPalSettings = builder.Configuration.GetSection("PayPal").Get<PayPalSettings>() ?? new PayPalSettings();
+payPalSettings.Validate();
+builder.Services.Configure<PayPalSettings>(builder.Configuration.GetSection("PayPal"));
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+builder.Services.AddPayPalServerSdkClient(options =>
+    {
+        options.Oauth2 = new OAuth2ClientCredentials
+        {
+            ClientId = payPalSettings.ClientId,
+            ClientSecret = payPalSettings.ClientSecret
+        };
+        options.Environment = ServerEnvironment.Sandbox;
+        options.Timeout = TimeSpan.FromSeconds(30);
+        options.Retry = new RetryOptions();
+        options.Logging = new LoggingOptions
+        {
+            LogRequestHeaders = false,
+            LogResponseHeaders = false,
+            LogRequestBody = false
+        };
+        if (!string.IsNullOrWhiteSpace(payPalSettings.BaseUrl))
+        {
+            options.Server.Default.Sandbox.BaseUrl = payPalSettings.BaseUrl.TrimEnd('/');
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddScoped<ISavedCardService, SavedCardService>();
+builder.Services.AddScoped<IReconciliationService, ReconciliationService>();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
@@ -82,6 +130,7 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddControllers();
+builder.Services.AddAuthorization();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
 
@@ -160,6 +209,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -174,8 +224,18 @@ app.UseSwaggerUI(c =>
 
 app.MapControllers();
 app.MapEndpoints();
+app.MapPaymentEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void MapEnvironmentSetting(IConfiguration configuration, string key, string environmentVariable)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        configuration[key] = value;
+    }
+}
 
 public partial class Program { }
