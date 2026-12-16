@@ -24,7 +24,7 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -32,23 +32,36 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        var statusCode = exception switch
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
+            DuplicateException => HttpStatusCode.Conflict,
+            PaymentValidationException => HttpStatusCode.BadRequest,
+            PaymentNotFoundException => HttpStatusCode.NotFound,
+            PaymentConflictException => HttpStatusCode.Conflict,
+            PaymentOperatorActionRequiredException => HttpStatusCode.Conflict,
+            PayPalApiException payPalException => MapPayPalStatus(payPalException.StatusCode),
+            _ => HttpStatusCode.InternalServerError
+        };
+
+        context.Response.StatusCode = (int)statusCode;
+        var message = exception is PayPalApiException payPalError
+            ? payPalError.CombinedDescription()
+            : exception.Message;
+
+        await context.Response.WriteAsync(new ErrorDetails()
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
+    }
+
+    private static HttpStatusCode MapPayPalStatus(int payPalStatusCode)
+    {
+        return payPalStatusCode switch
+        {
+            400 or 422 => HttpStatusCode.UnprocessableEntity,
+            404 => HttpStatusCode.NotFound,
+            _ => HttpStatusCode.BadGateway
+        };
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -12,6 +12,8 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
+using Microsoft.eShopWeb.Infrastructure.PayPal;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -25,10 +27,33 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+
 builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+
+if (string.IsNullOrWhiteSpace(builder.Configuration["PayPal:ClientId"]))
+{
+    var value = Environment.GetEnvironmentVariable("PAYPAL_CLIENT_ID");
+    if (!string.IsNullOrWhiteSpace(value)) builder.Configuration["PayPal:ClientId"] = value;
+}
+if (string.IsNullOrWhiteSpace(builder.Configuration["PayPal:ClientSecret"]))
+{
+    var value = Environment.GetEnvironmentVariable("PAYPAL_CLIENT_SECRET");
+    if (!string.IsNullOrWhiteSpace(value)) builder.Configuration["PayPal:ClientSecret"] = value;
+}
+if (string.IsNullOrWhiteSpace(builder.Configuration["PayPal:Environment"]))
+{
+    var value = Environment.GetEnvironmentVariable("PAYPAL_ENVIRONMENT");
+    if (!string.IsNullOrWhiteSpace(value)) builder.Configuration["PayPal:Environment"] = value;
+}
+if (string.IsNullOrWhiteSpace(builder.Configuration["PayPal:Currency"]))
+{
+    var value = Environment.GetEnvironmentVariable("PAYPAL_CURRENCY");
+    if (!string.IsNullOrWhiteSpace(value)) builder.Configuration["PayPal:Currency"] = value;
+}
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -84,6 +109,17 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddHttpClient<IPayPalClient, PayPalClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+builder.Services.AddSingleton<PayPalTokenCache>();
+builder.Services.AddSingleton<PaymentLockProvider>();
+builder.Services.AddScoped<OrderPaymentService>();
+builder.Services.AddScoped<PaymentMethodService>();
+builder.Services.AddScoped<ReconciliationService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
