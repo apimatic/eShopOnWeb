@@ -20,8 +20,10 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
-    public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
+    public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.UtcNow;
+    public string PaymentReference { get; private set; } = Guid.NewGuid().ToString("N");
     public Address ShipToAddress { get; private set; }
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
 
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
@@ -44,4 +46,48 @@ public class Order : BaseEntity, IAggregateRoot
         }
         return total;
     }
+
+    public void MarkAuthorized()
+    {
+        if (Status == OrderStatus.AwaitingPayment)
+        {
+            Status = OrderStatus.Authorized;
+        }
+    }
+
+    public void MarkFulfilled()
+    {
+        if (Status == OrderStatus.Authorized)
+        {
+            Status = OrderStatus.Fulfilled;
+        }
+    }
+
+    public void MarkCancelled()
+    {
+        if (Status == OrderStatus.AwaitingPayment || Status == OrderStatus.Authorized)
+        {
+            Status = OrderStatus.Cancelled;
+        }
+    }
+
+    public void MarkRefundState(decimal totalRefunded, decimal capturedAmount)
+    {
+        if (capturedAmount <= 0)
+        {
+            return;
+        }
+
+        Status = totalRefunded >= capturedAmount ? OrderStatus.Refunded : OrderStatus.PartiallyRefunded;
+    }
+}
+
+public enum OrderStatus
+{
+    AwaitingPayment = 0,
+    Authorized = 1,
+    Fulfilled = 2,
+    Cancelled = 3,
+    PartiallyRefunded = 4,
+    Refunded = 5
 }

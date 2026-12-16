@@ -41,6 +41,31 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is NotFoundException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.NotFound;
+            await WriteError(context, exception.Message);
+        }
+        else if (exception is ValidationException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            await WriteError(context, exception.Message);
+        }
+        else if (exception is ConflictException or PaymentApprovalRequiredException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
+            await WriteError(context, exception.Message);
+        }
+        else if (exception is PaymentProviderException paymentException)
+        {
+            context.Response.StatusCode = paymentException.StatusCode;
+            await WriteError(context, paymentException.Message);
+        }
+        else if (exception is UnauthorizedAccessException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
+            await WriteError(context, exception.Message);
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -50,5 +75,14 @@ public class ExceptionMiddleware
                 Message = exception.Message
             }.ToString());
         }
+    }
+
+    private static Task WriteError(HttpContext context, string message)
+    {
+        return context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }

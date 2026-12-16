@@ -8,10 +8,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -44,6 +46,20 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+var payPalOverrides = new Dictionary<string, string?>();
+AddPayPalEnvironmentOverride(payPalOverrides, "PAYPAL_CLIENT_ID", "PayPal:ClientId");
+AddPayPalEnvironmentOverride(payPalOverrides, "PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+AddPayPalEnvironmentOverride(payPalOverrides, "PAYPAL_ENVIRONMENT", "PayPal:Environment");
+AddPayPalEnvironmentOverride(payPalOverrides, "PAYPAL_CURRENCY", "PayPal:Currency");
+AddPayPalEnvironmentOverride(payPalOverrides, "PAYPAL_BASE_URL", "PayPal:BaseUrl");
+if (payPalOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalOverrides);
+}
+builder.Services.Configure<PayPalSettings>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddSingleton<IPayPalClient, PayPalClient>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -177,5 +193,14 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddPayPalEnvironmentOverride(Dictionary<string, string?> target, string environmentVariable, string configurationKey)
+{
+    var value = System.Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        target[configurationKey] = value;
+    }
+}
 
 public partial class Program { }
