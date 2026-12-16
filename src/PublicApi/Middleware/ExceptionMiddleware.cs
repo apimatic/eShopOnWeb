@@ -32,23 +32,30 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        var statusCode = exception switch
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
+            PaymentNotFoundException => (int)HttpStatusCode.NotFound,
+            PaymentValidationException => (int)HttpStatusCode.BadRequest,
+            PaymentConflictException => (int)HttpStatusCode.Conflict,
+            PaymentActionRequiredException => (int)HttpStatusCode.UnprocessableEntity,
+            PaymentProviderException providerException => NormalizeStatusCode(providerException.StatusCode),
+            PayPalApiException payPalException => payPalException.StatusCode is 400 or 422
+                ? (int)HttpStatusCode.UnprocessableEntity
+                : (int)HttpStatusCode.BadGateway,
+            DuplicateException => (int)HttpStatusCode.Conflict,
+            _ => (int)HttpStatusCode.InternalServerError
+        };
+
+        context.Response.StatusCode = statusCode;
+        await context.Response.WriteAsync(new ErrorDetails()
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+            StatusCode = statusCode,
+            Message = exception.Message
+        }.ToString());
+    }
+
+    private static int NormalizeStatusCode(int statusCode)
+    {
+        return statusCode is >= 400 and <= 599 ? statusCode : (int)HttpStatusCode.BadGateway;
     }
 }
