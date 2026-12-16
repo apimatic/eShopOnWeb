@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -8,22 +9,37 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Services.PayPal;
+using Microsoft.eShopWeb.Infrastructure.Services.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var payPalEnvironmentSettings = new Dictionary<string, string?>();
+AddEnvironmentSetting(payPalEnvironmentSettings, "PAYPAL_CLIENT_ID", "PayPal:ClientId");
+AddEnvironmentSetting(payPalEnvironmentSettings, "PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+AddEnvironmentSetting(payPalEnvironmentSettings, "PAYPAL_ENVIRONMENT", "PayPal:Environment");
+AddEnvironmentSetting(payPalEnvironmentSettings, "PAYPAL_CURRENCY", "PayPal:Currency");
+AddEnvironmentSetting(payPalEnvironmentSettings, "PAYPAL_BASE_URL", "PayPal:BaseUrl");
+if (payPalEnvironmentSettings.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentSettings);
+}
 
 builder.Services.AddEndpoints();
 
@@ -44,6 +60,21 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddHttpClient("PayPal");
+builder.Services.AddSingleton<IPayPalClient>(sp =>
+{
+    var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("PayPal");
+    return new PayPalClient(
+        httpClient,
+        sp.GetRequiredService<IOptions<PayPalOptions>>(),
+        sp.GetRequiredService<ILogger<PayPalClient>>());
+});
+builder.Services.AddScoped<IOrderPaymentService, OrderPaymentService>();
+builder.Services.AddScoped<IPaymentMethodService, PaymentMethodService>();
+builder.Services.AddScoped<IReconciliationService, ReconciliationService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -160,6 +191,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -177,5 +209,14 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddEnvironmentSetting(Dictionary<string, string?> settings, string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        settings[configurationKey] = value;
+    }
+}
 
 public partial class Program { }
