@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Net.Http;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -12,6 +13,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -29,7 +31,34 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+var payPalEnvironmentValues = new Dictionary<string, string?>();
+void AddPayPalEnvironmentValue(string configurationKey, string environmentVariable)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        payPalEnvironmentValues[configurationKey] = value;
+    }
+}
+AddPayPalEnvironmentValue("PayPal:ClientId", "PAYPAL_CLIENT_ID");
+AddPayPalEnvironmentValue("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+AddPayPalEnvironmentValue("PayPal:Environment", "PAYPAL_ENVIRONMENT");
+AddPayPalEnvironmentValue("PayPal:Currency", "PAYPAL_CURRENCY");
+AddPayPalEnvironmentValue("PayPal:BaseUrl", "PAYPAL_BASE_URL");
+if (payPalEnvironmentValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentValues);
+}
 builder.Logging.AddConsole();
+
+var payPalOptions = new PayPalOptions();
+builder.Configuration.GetSection(PayPalOptions.SectionName).Bind(payPalOptions);
+builder.Services.AddSingleton(payPalOptions);
+builder.Services.AddSingleton<IPayPalClient>(sp => new PayPalClient(
+    new HttpClient(),
+    payPalOptions,
+    sp.GetRequiredService<ILogger<PayPalClient>>()));
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
@@ -83,7 +112,6 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
-builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -160,6 +188,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -179,3 +208,7 @@ app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
 
 public partial class Program { }
+
+
+
+

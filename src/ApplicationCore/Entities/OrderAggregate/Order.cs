@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Ardalis.GuardClauses;
+using Microsoft.eShopWeb.ApplicationCore.Entities.PaymentAggregate;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 
 namespace Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate;
@@ -21,6 +22,8 @@ public class Order : BaseEntity, IAggregateRoot
 
     public string BuyerId { get; private set; }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
+    public string PaymentStatus { get; private set; } = PaymentStatuses.AwaitingPayment;
+    public string FulfilmentStatus { get; private set; } = FulfilmentStatuses.Unfulfilled;
     public Address ShipToAddress { get; private set; }
 
     // DDD Patterns comment
@@ -35,6 +38,21 @@ public class Order : BaseEntity, IAggregateRoot
     //https://msdn.microsoft.com/en-us/library/e78dcd75(v=vs.110).aspx 
     public IReadOnlyCollection<OrderItem> OrderItems => _orderItems.AsReadOnly();
 
+    public void SetPaymentStatus(string status)
+    {
+        PaymentStatus = status;
+    }
+
+    public void MarkFulfilled()
+    {
+        FulfilmentStatus = FulfilmentStatuses.Fulfilled;
+    }
+
+    public void MarkCancelled()
+    {
+        FulfilmentStatus = FulfilmentStatuses.Cancelled;
+    }
+
     public decimal Total()
     {
         var total = 0m;
@@ -45,3 +63,4 @@ public class Order : BaseEntity, IAggregateRoot
         return total;
     }
 }
+

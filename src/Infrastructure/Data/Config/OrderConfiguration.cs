@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate;
 
@@ -15,6 +15,14 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(b => b.BuyerId)
             .IsRequired()
             .HasMaxLength(256);
+
+        builder.Property(b => b.PaymentStatus)
+            .IsRequired()
+            .HasMaxLength(32);
+
+        builder.Property(b => b.FulfilmentStatus)
+            .IsRequired()
+            .HasMaxLength(32);
 
         builder.OwnsOne(o => o.ShipToAddress, a =>
         {
@@ -43,3 +51,4 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Navigation(x => x.ShipToAddress).IsRequired();
     }
 }
+
