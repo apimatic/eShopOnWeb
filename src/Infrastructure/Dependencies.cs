@@ -1,6 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Options;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -36,5 +39,16 @@ public static class Dependencies
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
         }
+
+        var payPalOptions = new PayPalOptions
+        {
+            ClientId = configuration["PayPal:ClientId"] ?? string.Empty,
+            ClientSecret = configuration["PayPal:ClientSecret"] ?? string.Empty,
+            Environment = configuration["PayPal:Environment"] ?? string.Empty,
+            Currency = configuration["PayPal:Currency"] ?? string.Empty,
+            BaseUrl = configuration["PayPal:BaseUrl"] ?? string.Empty
+        };
+        services.AddSingleton(payPalOptions);
+        services.AddSingleton<IPayPalClient, PayPalClient>();
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -25,6 +25,8 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+MapPayPalEnvironment(builder.Configuration);
+
 builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
@@ -44,6 +46,8 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddHttpContextAccessor();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -178,4 +182,23 @@ app.MapEndpoints();
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
 
+static void MapPayPalEnvironment(ConfigurationManager configuration)
+{
+    Map("PayPal:ClientId", "PAYPAL_CLIENT_ID");
+    Map("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+    Map("PayPal:Environment", "PAYPAL_ENVIRONMENT");
+    Map("PayPal:Currency", "PAYPAL_CURRENCY");
+    Map("PayPal:BaseUrl", "PAYPAL_BASE_URL");
+
+    void Map(string key, string envName)
+    {
+        var value = Environment.GetEnvironmentVariable(envName);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            configuration[key] = value.Trim();
+        }
+    }
+}
+
 public partial class Program { }
+

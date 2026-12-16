@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
@@ -22,10 +23,42 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (PaymentOperationException paymentException)
+        {
+            await WriteJsonAsync(httpContext, paymentException.StatusCode, new
+            {
+                statusCode = paymentException.StatusCode,
+                code = paymentException.Code,
+                message = paymentException.Message,
+                details = paymentException.Details
+            });
+        }
+        catch (PayPalApiException payPalException)
+        {
+            var status = payPalException.StatusCode == 400 || payPalException.StatusCode == 422 ? 422 : 502;
+            await WriteJsonAsync(httpContext, status, new
+            {
+                statusCode = status,
+                code = "PAYPAL_ERROR",
+                message = payPalException.Message,
+                details = new { paypalError = payPalException.ErrorName, issues = payPalException.Issues, debugId = payPalException.DebugId }
+            });
+        }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
+    }
+
+    private static async Task WriteJsonAsync(HttpContext context, int statusCode, object payload)
+    {
+        context.Response.ContentType = "application/json";
+        context.Response.StatusCode = statusCode;
+        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        });
+        await context.Response.WriteAsync(json);
     }
 
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
