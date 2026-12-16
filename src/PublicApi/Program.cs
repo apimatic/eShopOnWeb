@@ -8,10 +8,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -24,6 +26,30 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Map the documented PAYPAL_* environment variables into the PayPal configuration section.
+// Explicit PayPal__* environment variables or command-line settings take precedence.
+var paypalEnvironmentOverrides = new Dictionary<string, string?>();
+void MapPayPalEnvironment(string environmentVariable, string configurationKey, string standardEnvironmentVariable)
+{
+    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(standardEnvironmentVariable)))
+    {
+        return;
+    }
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrEmpty(value))
+    {
+        paypalEnvironmentOverrides[configurationKey] = value;
+    }
+}
+MapPayPalEnvironment("PAYPAL_CLIENT_ID", "PayPal:ClientId", "PayPal__ClientId");
+MapPayPalEnvironment("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret", "PayPal__ClientSecret");
+MapPayPalEnvironment("PAYPAL_ENVIRONMENT", "PayPal:Environment", "PayPal__Environment");
+MapPayPalEnvironment("PAYPAL_CURRENCY", "PayPal:Currency", "PayPal__Currency");
+if (paypalEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalEnvironmentOverrides);
+}
 
 builder.Services.AddEndpoints();
 
@@ -44,6 +70,10 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddHttpClient<IPayPalClient, PayPalClient>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
