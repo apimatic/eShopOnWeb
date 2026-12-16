@@ -8,16 +8,19 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.PayPal;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -30,6 +33,32 @@ builder.Services.AddEndpoints();
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
+
+var payPalEnvironmentValues = new Dictionary<string, string?>();
+var payPalClientId = Environment.GetEnvironmentVariable("PAYPAL_CLIENT_ID");
+if (!string.IsNullOrWhiteSpace(payPalClientId))
+{
+    payPalEnvironmentValues["PayPal:ClientId"] = payPalClientId;
+}
+var payPalClientSecret = Environment.GetEnvironmentVariable("PAYPAL_CLIENT_SECRET");
+if (!string.IsNullOrWhiteSpace(payPalClientSecret))
+{
+    payPalEnvironmentValues["PayPal:ClientSecret"] = payPalClientSecret;
+}
+var payPalEnvironment = Environment.GetEnvironmentVariable("PAYPAL_ENVIRONMENT");
+if (!string.IsNullOrWhiteSpace(payPalEnvironment))
+{
+    payPalEnvironmentValues["PayPal:Environment"] = payPalEnvironment;
+}
+var payPalCurrency = Environment.GetEnvironmentVariable("PAYPAL_CURRENCY");
+if (!string.IsNullOrWhiteSpace(payPalCurrency))
+{
+    payPalEnvironmentValues["PayPal:Currency"] = payPalCurrency;
+}
+if (payPalEnvironmentValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentValues);
+}
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
@@ -44,6 +73,12 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+var payPalSection = builder.Configuration.GetSection("PayPal");
+builder.Services.Configure<PayPalSettings>(payPalSection);
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<PayPalSettings>>().Value);
+builder.Services.AddSingleton<IPayPalClient, PayPalClient>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
