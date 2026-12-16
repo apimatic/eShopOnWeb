@@ -1,9 +1,12 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Payments;
+using Microsoft.eShopWeb.PublicApi.Payments;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -24,7 +27,7 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -32,7 +35,30 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is PaymentOperationException paymentException)
+        {
+            context.Response.StatusCode = paymentException.StatusCode;
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                statusCode = paymentException.StatusCode,
+                code = paymentException.Code,
+                message = paymentException.Message,
+                details = paymentException.Details
+            }));
+        }
+        else if (exception is PayPalApiException payPalException)
+        {
+            context.Response.StatusCode = payPalException.StatusCode is 400 or 422 ? 422 : 502;
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                statusCode = context.Response.StatusCode,
+                code = payPalException.ErrorName,
+                message = payPalException.Message,
+                debugId = payPalException.DebugId,
+                issues = payPalException.Issues
+            }));
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
