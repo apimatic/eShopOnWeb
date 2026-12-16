@@ -1,8 +1,15 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System;
+using System.Net.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.eShopWeb.Infrastructure;
 
@@ -36,5 +43,21 @@ public static class Dependencies
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
         }
+
+        var payPalSection = configuration.GetSection(PayPalOptions.SectionName);
+        services.Configure<PayPalOptions>(options =>
+        {
+            options.ClientId = payPalSection["ClientId"] ?? string.Empty;
+            options.ClientSecret = payPalSection["ClientSecret"] ?? string.Empty;
+            options.Environment = payPalSection["Environment"] ?? string.Empty;
+            options.Currency = payPalSection["Currency"] ?? string.Empty;
+            options.BaseUrl = payPalSection["BaseUrl"];
+        });
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IPayPalClient>(sp => new PayPalClient(
+            new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
+            sp.GetRequiredService<IOptions<PayPalOptions>>(),
+            sp.GetRequiredService<ILogger<PayPalClient>>()));
+        services.AddScoped<IPaymentService, PaymentService>();
     }
 }

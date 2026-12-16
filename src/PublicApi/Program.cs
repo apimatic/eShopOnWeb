@@ -25,6 +25,25 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var payPalEnvironmentOverrides = new Dictionary<string, string?>();
+void AddPayPalEnvironmentOverride(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        payPalEnvironmentOverrides[configurationKey] = value;
+    }
+}
+
+AddPayPalEnvironmentOverride("PAYPAL_CLIENT_ID", "PayPal:ClientId");
+AddPayPalEnvironmentOverride("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+AddPayPalEnvironmentOverride("PAYPAL_ENVIRONMENT", "PayPal:Environment");
+AddPayPalEnvironmentOverride("PAYPAL_CURRENCY", "PayPal:Currency");
+if (payPalEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentOverrides);
+}
+
 builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
@@ -44,6 +63,7 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddHttpContextAccessor();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -66,6 +86,17 @@ builder.Services.AddAuthentication(config =>
         IssuerSigningKey = new SymmetricSecurityKey(key),
         ValidateIssuer = false,
         ValidateAudience = false
+    };
+    config.Events = new JwtBearerEvents
+    {
+        OnAuthenticationFailed = context =>
+        {
+            var logger = context.HttpContext.RequestServices
+                .GetRequiredService<ILoggerFactory>()
+                .CreateLogger("JwtBearer");
+            logger.LogWarning(context.Exception, "JWT authentication failed for {Path}.", context.HttpContext.Request.Path);
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
     };
 });
 
@@ -160,6 +191,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
