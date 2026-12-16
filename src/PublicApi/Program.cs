@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -8,10 +9,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -29,7 +32,47 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddUserSecrets<Program>(optional: true);
 builder.Logging.AddConsole();
+
+var payPalEnvironmentOverrides = new Dictionary<string, string?>();
+void PreferEnvironmentVariable(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        payPalEnvironmentOverrides[configurationKey] = value;
+    }
+}
+
+PreferEnvironmentVariable("PAYPAL_CLIENT_ID", "PayPal:ClientId");
+PreferEnvironmentVariable("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+PreferEnvironmentVariable("PAYPAL_ENVIRONMENT", "PayPal:Environment");
+PreferEnvironmentVariable("PAYPAL_CURRENCY", "PayPal:Currency");
+if (string.IsNullOrWhiteSpace(builder.Configuration["PayPal:BaseUrl"]))
+{
+    PreferEnvironmentVariable("PAYPAL_BASE_URL", "PayPal:BaseUrl");
+}
+
+if (payPalEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentOverrides);
+}
+
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection(PayPalOptions.SectionName));
+builder.Services.AddHttpClient("PayPal", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+builder.Services.AddSingleton<IPayPalClient>(serviceProvider =>
+    new PayPalClient(
+        serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient("PayPal"),
+        serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<PayPalOptions>>(),
+        serviceProvider.GetRequiredService<ILogger<PayPalClient>>()));
+builder.Services.AddSingleton<IOrderOperationLock, OrderOperationLock>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddScoped<IPaymentMethodService, PaymentMethodService>();
+builder.Services.AddScoped<IReconciliationService, ReconciliationService>();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
