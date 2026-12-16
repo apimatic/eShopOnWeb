@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -31,7 +32,36 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+builder.Configuration.AddEnvironmentVariables();
+var payPalEnvironmentConfiguration = new Dictionary<string, string?>();
+void MapPayPalEnvironmentVariable(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        payPalEnvironmentConfiguration[configurationKey] = value;
+    }
+}
+MapPayPalEnvironmentVariable("PAYPAL_CLIENT_ID", "PayPal:ClientId");
+MapPayPalEnvironmentVariable("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+MapPayPalEnvironmentVariable("PAYPAL_ENVIRONMENT", "PayPal:Environment");
+MapPayPalEnvironmentVariable("PAYPAL_CURRENCY", "PayPal:Currency");
+if (payPalEnvironmentConfiguration.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentConfiguration);
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddSingleton<PayPalTokenCache>();
+builder.Services.AddSingleton<IKeyedLockProvider, KeyedLockProvider>();
+builder.Services.AddHttpClient<IPayPalGateway, PayPalClient>(client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(2);
+});
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddHttpContextAccessor();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
@@ -83,7 +113,6 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
-builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

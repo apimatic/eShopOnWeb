@@ -32,23 +32,45 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        switch (exception)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
+            case DuplicateException duplicationException:
+                await WriteErrorAsync(context, HttpStatusCode.Conflict, duplicationException.Message);
+                break;
+            case EntityNotFoundException notFoundException:
+                await WriteErrorAsync(context, HttpStatusCode.NotFound, notFoundException.Message);
+                break;
+            case AccessDeniedException accessDeniedException:
+                await WriteErrorAsync(context, HttpStatusCode.Forbidden, accessDeniedException.Message);
+                break;
+            case StateConflictException stateConflictException:
+                await WriteErrorAsync(context, HttpStatusCode.Conflict, stateConflictException.Message);
+                break;
+            case AuthorizationExpiredException authorizationExpiredException:
+                await WriteErrorAsync(context, HttpStatusCode.Conflict, authorizationExpiredException.Message);
+                break;
+            case BusinessRuleException businessRuleException:
+                await WriteErrorAsync(context, HttpStatusCode.BadRequest, businessRuleException.Message);
+                break;
+            case PaymentProcessingException paymentProcessingException:
+                await WriteErrorAsync(context, HttpStatusCode.UnprocessableEntity, paymentProcessingException.Message);
+                break;
+            case PayPalApiException payPalApiException:
+                await WriteErrorAsync(context, HttpStatusCode.BadGateway, payPalApiException.Message);
+                break;
+            default:
+                await WriteErrorAsync(context, HttpStatusCode.InternalServerError, exception.Message);
+                break;
         }
-        else
+    }
+
+    private static async Task WriteErrorAsync(HttpContext context, HttpStatusCode statusCode, string message)
+    {
+        context.Response.StatusCode = (int)statusCode;
+        await context.Response.WriteAsync(new ErrorDetails()
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
