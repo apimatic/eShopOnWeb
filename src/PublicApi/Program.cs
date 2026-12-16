@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,6 +24,10 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
+using PayPalServerSdk.Core.Configuration;
+using PayPalServerSdk.Servers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -84,6 +90,63 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var paypalFallbacks = new Dictionary<string, string?>();
+void MapPayPalFallback(string key, string environmentVariable)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        paypalFallbacks[key] = value;
+    }
+}
+
+MapPayPalFallback("PayPal:ClientId", "PAYPAL_CLIENT_ID");
+MapPayPalFallback("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+MapPayPalFallback("PayPal:Environment", "PAYPAL_ENVIRONMENT");
+MapPayPalFallback("PayPal:Currency", "PAYPAL_CURRENCY");
+MapPayPalFallback("PayPal:BaseUrl", "PAYPAL_BASE_URL");
+if (paypalFallbacks.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalFallbacks);
+}
+
+var paypalOptions = builder.Configuration.GetSection("PayPal").Get<PayPalOptions>() ?? new PayPalOptions();
+paypalOptions.Validate();
+builder.Services.AddSingleton(paypalOptions);
+builder.Services.AddSingleton<PaymentOperationLock>();
+builder.Services.AddSingleton<IPayPalGateway, PayPalServerSdkGateway>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddPayPalServerSdkClient(options =>
+{
+    options.Oauth2 = new OAuth2ClientCredentials
+    {
+        ClientId = paypalOptions.ClientId.Trim(),
+        ClientSecret = paypalOptions.ClientSecret.Trim()
+    };
+    options.Environment = ServerEnvironment.Sandbox;
+    options.Timeout = TimeSpan.FromSeconds(15);
+    options.Retry = new RetryOptions
+    {
+        MaxRetries = 2,
+        Delay = TimeSpan.FromSeconds(1),
+        BackoffFactor = 2,
+        MaxJitter = TimeSpan.FromMilliseconds(500)
+    };
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        LogRequestHeaders = false,
+        LogResponseHeaders = false
+    };
+    if (!string.IsNullOrWhiteSpace(paypalOptions.BaseUrl))
+    {
+        options.Server.Default.Sandbox.BaseUrl = paypalOptions.BaseUrl.Trim().TrimEnd('/');
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

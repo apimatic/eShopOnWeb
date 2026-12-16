@@ -17,23 +17,35 @@ public class Order : BaseEntity, IAggregateRoot
         BuyerId = buyerId;
         ShipToAddress = shipToAddress;
         _orderItems = items;
+        PaymentReference = Guid.NewGuid().ToString("N");
     }
 
     public string BuyerId { get; private set; }
+    public string PaymentReference { get; private set; }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
+    public OrderPaymentStatus PaymentStatus { get; private set; } = OrderPaymentStatus.AwaitingPayment;
+    public OrderFulfillmentStatus FulfillmentStatus { get; private set; } = OrderFulfillmentStatus.NotFulfilled;
+    public string? PaymentCurrency { get; private set; }
+    public string? PayPalOrderId { get; private set; }
+    public string? PayPalAuthorizationId { get; private set; }
+    public string? AuthorizationStatus { get; private set; }
+    public DateTimeOffset? AuthorizationExpiresAt { get; private set; }
+    public string? PayPalCaptureId { get; private set; }
+    public string? CaptureStatus { get; private set; }
+    public decimal? CapturedAmount { get; private set; }
+    public decimal? PayPalFee { get; private set; }
+    public decimal? NetAmount { get; private set; }
+    public decimal RefundedAmount { get; private set; }
+    public DateTimeOffset? PaidAt { get; private set; }
+    public DateTimeOffset? FulfilledAt { get; private set; }
+    public DateTimeOffset? CancelledAt { get; private set; }
 
-    // DDD Patterns comment
-    // Using a private collection field, better for DDD Aggregate's encapsulation
-    // so OrderItems cannot be added from "outside the AggregateRoot" directly to the collection,
-    // but only through the method Order.AddOrderItem() which includes behavior.
     private readonly List<OrderItem> _orderItems = new List<OrderItem>();
+    private readonly List<OrderRefund> _refunds = new List<OrderRefund>();
 
-    // Using List<>.AsReadOnly() 
-    // This will create a read only wrapper around the private list so is protected against "external updates".
-    // It's much cheaper than .ToList() because it will not have to copy all items in a new collection. (Just one heap alloc for the wrapper instance)
-    //https://msdn.microsoft.com/en-us/library/e78dcd75(v=vs.110).aspx 
     public IReadOnlyCollection<OrderItem> OrderItems => _orderItems.AsReadOnly();
+    public IReadOnlyCollection<OrderRefund> Refunds => _refunds.AsReadOnly();
 
     public decimal Total()
     {
@@ -43,5 +55,101 @@ public class Order : BaseEntity, IAggregateRoot
             total += item.UnitPrice * item.Units;
         }
         return total;
+    }
+
+    public void SetPaymentCurrency(string currency)
+    {
+        Guard.Against.NullOrWhiteSpace(currency, nameof(currency));
+        PaymentCurrency = currency;
+    }
+
+    public void SetPayPalOrderId(string payPalOrderId)
+    {
+        Guard.Against.NullOrWhiteSpace(payPalOrderId, nameof(payPalOrderId));
+        PayPalOrderId = payPalOrderId;
+    }
+
+    public void RecordAuthorization(string payPalOrderId,
+        string authorizationId,
+        string authorizationStatus,
+        DateTimeOffset? expiresAt,
+        string currency,
+        DateTimeOffset paidAt)
+    {
+        Guard.Against.NullOrWhiteSpace(payPalOrderId, nameof(payPalOrderId));
+        Guard.Against.NullOrWhiteSpace(authorizationId, nameof(authorizationId));
+        PayPalOrderId = payPalOrderId;
+        PayPalAuthorizationId = authorizationId;
+        AuthorizationStatus = authorizationStatus;
+        AuthorizationExpiresAt = expiresAt;
+        PaymentCurrency = currency;
+        PaymentStatus = OrderPaymentStatus.Authorized;
+        PaidAt = paidAt;
+    }
+
+    public void RecordReauthorization(string authorizationId, string authorizationStatus, DateTimeOffset? expiresAt)
+    {
+        Guard.Against.NullOrWhiteSpace(authorizationId, nameof(authorizationId));
+        PayPalAuthorizationId = authorizationId;
+        AuthorizationStatus = authorizationStatus;
+        AuthorizationExpiresAt = expiresAt;
+    }
+
+    public void RecordAuthorizationStatus(string authorizationStatus, DateTimeOffset? expiresAt)
+    {
+        AuthorizationStatus = authorizationStatus;
+        if (expiresAt.HasValue)
+        {
+            AuthorizationExpiresAt = expiresAt;
+        }
+    }
+
+    public void RecordCapture(string captureId,
+        string captureStatus,
+        decimal capturedAmount,
+        string currency,
+        decimal? payPalFee,
+        decimal? netAmount,
+        DateTimeOffset fulfilledAt)
+    {
+        Guard.Against.NullOrWhiteSpace(captureId, nameof(captureId));
+        PayPalCaptureId = captureId;
+        CaptureStatus = captureStatus;
+        AuthorizationStatus = "CAPTURED";
+        CapturedAmount = capturedAmount;
+        PaymentCurrency = currency;
+        PayPalFee = payPalFee;
+        NetAmount = netAmount;
+        PaymentStatus = OrderPaymentStatus.Captured;
+        FulfillmentStatus = OrderFulfillmentStatus.Fulfilled;
+        FulfilledAt = fulfilledAt;
+    }
+
+    public void RecordCancellation(string? authorizationStatus, DateTimeOffset cancelledAt)
+    {
+        if (!string.IsNullOrWhiteSpace(authorizationStatus))
+        {
+            AuthorizationStatus = authorizationStatus;
+        }
+        PaymentStatus = OrderPaymentStatus.Cancelled;
+        FulfillmentStatus = OrderFulfillmentStatus.Cancelled;
+        CancelledAt = cancelledAt;
+    }
+
+    public void RecordRefund(OrderRefund refund)
+    {
+        Guard.Against.Null(refund, nameof(refund));
+        _refunds.Add(refund);
+        RefundedAmount += refund.Amount;
+        if (CapturedAmount.HasValue && RefundedAmount >= CapturedAmount.Value)
+        {
+            PaymentStatus = OrderPaymentStatus.Refunded;
+            CaptureStatus = "REFUNDED";
+        }
+        else
+        {
+            PaymentStatus = OrderPaymentStatus.PartiallyRefunded;
+            CaptureStatus = "PARTIALLY_REFUNDED";
+        }
     }
 }
