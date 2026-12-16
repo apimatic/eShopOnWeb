@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -8,10 +9,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -24,6 +27,25 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var payPalEnvironmentOverrides = new Dictionary<string, string?>();
+void AddPayPalEnvOverride(string envName, string configKey)
+{
+    var value = Environment.GetEnvironmentVariable(envName);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        payPalEnvironmentOverrides[configKey] = value;
+    }
+}
+AddPayPalEnvOverride("PAYPAL_CLIENT_ID", "PayPal:ClientId");
+AddPayPalEnvOverride("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+AddPayPalEnvOverride("PAYPAL_ENVIRONMENT", "PayPal:Environment");
+AddPayPalEnvOverride("PAYPAL_CURRENCY", "PayPal:Currency");
+AddPayPalEnvOverride("PAYPAL_BASE_URL", "PayPal:BaseUrl");
+if (payPalEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentOverrides);
+}
 
 builder.Services.AddEndpoints();
 
@@ -44,6 +66,16 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+builder.Services.Configure<PayPalSettings>(builder.Configuration.GetSection(PayPalSettings.SectionName));
+var payPalSettings = builder.Configuration.GetSection(PayPalSettings.SectionName).Get<PayPalSettings>() ?? new PayPalSettings();
+builder.Services.AddSingleton(payPalSettings);
+builder.Services.AddSingleton<IPayPalClient>(sp =>
+    new PayPalClient(
+        new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
+        payPalSettings,
+        sp.GetRequiredService<ILogger<PayPalClient>>()));
+builder.Services.AddScoped<PaymentService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);

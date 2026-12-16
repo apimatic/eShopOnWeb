@@ -9,12 +9,47 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
     public void Configure(EntityTypeBuilder<Order> builder)
     {
         var navigation = builder.Metadata.FindNavigation(nameof(Order.OrderItems));
-
         navigation?.SetPropertyAccessMode(PropertyAccessMode.Field);
+
+        var refundsNavigation = builder.Metadata.FindNavigation(nameof(Order.Refunds));
+        refundsNavigation?.SetPropertyAccessMode(PropertyAccessMode.Field);
 
         builder.Property(b => b.BuyerId)
             .IsRequired()
             .HasMaxLength(256);
+
+        builder.Property(b => b.Currency)
+            .HasMaxLength(10);
+
+        builder.Property(b => b.PayPalOrderId)
+            .HasMaxLength(64);
+
+        builder.Property(b => b.PayPalInvoiceId)
+            .HasMaxLength(128);
+
+        builder.Property(b => b.PayPalAuthorizationId)
+            .HasMaxLength(64);
+
+        builder.Property(b => b.PayPalAuthorizationStatus)
+            .HasMaxLength(64);
+
+        builder.Property(b => b.PayPalCaptureId)
+            .HasMaxLength(64);
+
+        builder.Property(b => b.PayPalCaptureStatus)
+            .HasMaxLength(64);
+
+        builder.Property(b => b.CapturedAmount)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(b => b.PayPalFee)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(b => b.NetAmount)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(b => b.RefundedAmount)
+            .HasColumnType("decimal(18,2)");
 
         builder.OwnsOne(o => o.ShipToAddress, a =>
         {
