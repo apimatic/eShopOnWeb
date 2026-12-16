@@ -12,6 +12,8 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.PayPal;
+using Microsoft.eShopWeb.Infrastructure.Services;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -84,6 +86,43 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var paypalClientId = Environment.GetEnvironmentVariable("PAYPAL_CLIENT_ID");
+if (!string.IsNullOrWhiteSpace(paypalClientId))
+{
+    builder.Configuration["PayPal:ClientId"] = paypalClientId;
+}
+
+var paypalClientSecret = Environment.GetEnvironmentVariable("PAYPAL_CLIENT_SECRET");
+if (!string.IsNullOrWhiteSpace(paypalClientSecret))
+{
+    builder.Configuration["PayPal:ClientSecret"] = paypalClientSecret;
+}
+
+var paypalEnvironment = Environment.GetEnvironmentVariable("PAYPAL_ENVIRONMENT");
+if (!string.IsNullOrWhiteSpace(paypalEnvironment))
+{
+    builder.Configuration["PayPal:Environment"] = paypalEnvironment;
+}
+
+var paypalCurrency = Environment.GetEnvironmentVariable("PAYPAL_CURRENCY");
+if (!string.IsNullOrWhiteSpace(paypalCurrency))
+{
+    builder.Configuration["PayPal:Currency"] = paypalCurrency;
+}
+
+var paypalBaseUrl = Environment.GetEnvironmentVariable("PAYPAL_BASE_URL");
+if (!string.IsNullOrWhiteSpace(paypalBaseUrl))
+{
+    builder.Configuration["PayPal:BaseUrl"] = paypalBaseUrl;
+}
+
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddHttpClient<IPayPalClient, PayPalClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -160,6 +199,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
