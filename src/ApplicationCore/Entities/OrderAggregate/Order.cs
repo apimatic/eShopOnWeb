@@ -23,6 +23,25 @@ public class Order : BaseEntity, IAggregateRoot
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
+    public OrderPaymentStatus PaymentStatus { get; private set; } = OrderPaymentStatus.AwaitingPayment;
+    public OrderFulfilmentStatus FulfilmentStatus { get; private set; } = OrderFulfilmentStatus.NotFulfilled;
+    public string? PayPalOrderId { get; private set; }
+    public string? PayPalInvoiceId { get; private set; }
+    public string? AuthorizationId { get; private set; }
+    public string? AuthorizationStatus { get; private set; }
+    public DateTimeOffset? AuthorizationExpiresAt { get; private set; }
+    public DateTimeOffset? AuthorizedAt { get; private set; }
+    public string? CaptureId { get; private set; }
+    public string? CaptureStatus { get; private set; }
+    public decimal? CapturedAmount { get; private set; }
+    public decimal? PayPalFee { get; private set; }
+    public decimal? NetAmount { get; private set; }
+    public string? Currency { get; private set; }
+    public DateTimeOffset? CapturedAt { get; private set; }
+    public DateTimeOffset? FulfilledAt { get; private set; }
+    public DateTimeOffset? CancelledAt { get; private set; }
+    public decimal RefundedAmount { get; private set; }
+
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
     // so OrderItems cannot be added from "outside the AggregateRoot" directly to the collection,
@@ -43,5 +62,89 @@ public class Order : BaseEntity, IAggregateRoot
             total += item.UnitPrice * item.Units;
         }
         return total;
+    }
+
+    public void SetCurrency(string currency)
+    {
+        Guard.Against.NullOrEmpty(currency, nameof(currency));
+        Currency = currency;
+    }
+
+    public void SetPayPalInvoiceId(string invoiceId)
+    {
+        Guard.Against.NullOrEmpty(invoiceId, nameof(invoiceId));
+        PayPalInvoiceId = invoiceId;
+    }
+
+    public void SetPayPalOrder(string payPalOrderId, string currency)
+    {
+        Guard.Against.NullOrEmpty(payPalOrderId, nameof(payPalOrderId));
+        Guard.Against.NullOrEmpty(currency, nameof(currency));
+
+        PayPalOrderId = payPalOrderId;
+        Currency = currency;
+    }
+
+    public void SetAuthorized(string authorizationId, string authorizationStatus, DateTimeOffset? expiresAt, string currency)
+    {
+        Guard.Against.NullOrEmpty(authorizationId, nameof(authorizationId));
+
+        PaymentStatus = OrderPaymentStatus.Authorized;
+        AuthorizationId = authorizationId;
+        AuthorizationStatus = authorizationStatus;
+        AuthorizationExpiresAt = expiresAt;
+        AuthorizedAt = DateTimeOffset.UtcNow;
+        Currency = currency;
+    }
+
+    public void UpdateAuthorization(string authorizationStatus, DateTimeOffset? expiresAt)
+    {
+        AuthorizationStatus = authorizationStatus;
+        if (expiresAt.HasValue)
+        {
+            AuthorizationExpiresAt = expiresAt;
+        }
+    }
+
+    public void SetCaptured(
+        string captureId,
+        string captureStatus,
+        decimal capturedAmount,
+        decimal payPalFee,
+        decimal netAmount,
+        string currency)
+    {
+        Guard.Against.NullOrEmpty(captureId, nameof(captureId));
+
+        PaymentStatus = OrderPaymentStatus.Captured;
+        FulfilmentStatus = OrderFulfilmentStatus.Fulfilled;
+        CaptureId = captureId;
+        CaptureStatus = captureStatus;
+        CapturedAmount = capturedAmount;
+        PayPalFee = payPalFee;
+        NetAmount = netAmount;
+        Currency = currency;
+        CapturedAt = DateTimeOffset.UtcNow;
+        FulfilledAt = DateTimeOffset.UtcNow;
+    }
+
+    public void SetCancelled()
+    {
+        PaymentStatus = OrderPaymentStatus.Cancelled;
+        FulfilmentStatus = OrderFulfilmentStatus.Cancelled;
+        CancelledAt = DateTimeOffset.UtcNow;
+    }
+
+    public void ApplyRefund(decimal amount)
+    {
+        RefundedAmount += amount;
+        if (CapturedAmount.HasValue && RefundedAmount >= CapturedAmount.Value)
+        {
+            PaymentStatus = OrderPaymentStatus.Refunded;
+        }
+        else
+        {
+            PaymentStatus = OrderPaymentStatus.PartiallyRefunded;
+        }
     }
 }
