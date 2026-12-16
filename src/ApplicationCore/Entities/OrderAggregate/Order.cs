@@ -23,6 +23,11 @@ public class Order : BaseEntity, IAggregateRoot
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
+    public string Status { get; private set; } = OrderStatuses.AwaitingPayment;
+    public string PaymentStatus { get; private set; } = PaymentStatuses.AwaitingPayment;
+    public string FulfillmentStatus { get; private set; } = FulfillmentStatuses.NotFulfilled;
+    public Payment? Payment { get; private set; }
+
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
     // so OrderItems cannot be added from "outside the AggregateRoot" directly to the collection,
@@ -44,4 +49,80 @@ public class Order : BaseEntity, IAggregateRoot
         }
         return total;
     }
+
+    public void AttachPayment(Payment payment)
+    {
+        Payment = payment;
+    }
+
+    public void MarkAuthorized()
+    {
+        Status = OrderStatuses.Authorized;
+        PaymentStatus = PaymentStatuses.Authorized;
+        FulfillmentStatus = FulfillmentStatuses.NotFulfilled;
+    }
+
+    public void MarkFulfilled()
+    {
+        Status = OrderStatuses.Fulfilled;
+        PaymentStatus = PaymentStatuses.Captured;
+        FulfillmentStatus = FulfillmentStatuses.Fulfilled;
+    }
+
+    public void MarkCancelled()
+    {
+        Status = OrderStatuses.Cancelled;
+        PaymentStatus = PaymentStatuses.Voided;
+        FulfillmentStatus = FulfillmentStatuses.Cancelled;
+    }
+
+    public void MarkCancelledWithoutPayment()
+    {
+        Status = OrderStatuses.Cancelled;
+        PaymentStatus = PaymentStatuses.Cancelled;
+        FulfillmentStatus = FulfillmentStatuses.Cancelled;
+    }
+
+    public void MarkRefunded(decimal totalRefunded, decimal capturedAmount)
+    {
+        if (capturedAmount > 0 && totalRefunded >= capturedAmount)
+        {
+            Status = OrderStatuses.Refunded;
+            PaymentStatus = PaymentStatuses.Refunded;
+        }
+        else
+        {
+            Status = OrderStatuses.PartiallyRefunded;
+            PaymentStatus = PaymentStatuses.PartiallyRefunded;
+        }
+    }
+}
+
+public static class OrderStatuses
+{
+    public const string AwaitingPayment = "AwaitingPayment";
+    public const string Authorized = "Authorized";
+    public const string Fulfilled = "Fulfilled";
+    public const string Cancelled = "Cancelled";
+    public const string PartiallyRefunded = "PartiallyRefunded";
+    public const string Refunded = "Refunded";
+}
+
+public static class PaymentStatuses
+{
+    public const string AwaitingPayment = "AwaitingPayment";
+    public const string Authorized = "Authorized";
+    public const string Captured = "Captured";
+    public const string PartiallyRefunded = "PartiallyRefunded";
+    public const string Refunded = "Refunded";
+    public const string Voided = "Voided";
+    public const string Cancelled = "Cancelled";
+    public const string Failed = "Failed";
+}
+
+public static class FulfillmentStatuses
+{
+    public const string NotFulfilled = "NotFulfilled";
+    public const string Fulfilled = "Fulfilled";
+    public const string Cancelled = "Cancelled";
 }

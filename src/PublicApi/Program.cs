@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -8,7 +9,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
@@ -84,6 +87,30 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var paypalEnvironmentConfig = new Dictionary<string, string?>();
+void MapPayPalEnvironmentVariable(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        paypalEnvironmentConfig[configurationKey] = value;
+    }
+}
+MapPayPalEnvironmentVariable("PAYPAL_CLIENT_ID", "PayPal:ClientId");
+MapPayPalEnvironmentVariable("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+MapPayPalEnvironmentVariable("PAYPAL_ENVIRONMENT", "PayPal:Environment");
+MapPayPalEnvironmentVariable("PAYPAL_CURRENCY", "PayPal:Currency");
+MapPayPalEnvironmentVariable("PAYPAL_BASE_URL", "PayPal:BaseUrl");
+if (paypalEnvironmentConfig.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalEnvironmentConfig);
+}
+
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection(PayPalOptions.SectionName));
+builder.Services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromSeconds(30) });
+builder.Services.AddSingleton<PayPalClient>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -179,3 +206,6 @@ app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
 
 public partial class Program { }
+
+
+
