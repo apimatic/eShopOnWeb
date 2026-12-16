@@ -22,6 +22,42 @@ public class Order : BaseEntity, IAggregateRoot
     public string BuyerId { get; private set; }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
+    public OrderPaymentStatus PaymentStatus { get; private set; } = OrderPaymentStatus.AwaitingPayment;
+    public OrderFulfilmentStatus FulfilmentStatus { get; private set; } = OrderFulfilmentStatus.NotFulfilled;
+    public DateTimeOffset? FulfilledAt { get; private set; }
+
+    public void MarkAuthorized()
+    {
+        PaymentStatus = OrderPaymentStatus.Authorized;
+    }
+
+    public void MarkCaptured()
+    {
+        PaymentStatus = OrderPaymentStatus.Captured;
+        FulfilmentStatus = OrderFulfilmentStatus.Fulfilled;
+        FulfilledAt = DateTimeOffset.UtcNow;
+    }
+
+    public void MarkCancelled()
+    {
+        PaymentStatus = OrderPaymentStatus.Cancelled;
+        FulfilmentStatus = OrderFulfilmentStatus.Cancelled;
+    }
+
+    public void MarkPaymentFailed()
+    {
+        if (PaymentStatus == OrderPaymentStatus.AwaitingPayment)
+        {
+            PaymentStatus = OrderPaymentStatus.Failed;
+        }
+    }
+
+    public void MarkRefunded(decimal totalRefunded, decimal capturedAmount)
+    {
+        PaymentStatus = totalRefunded >= capturedAmount
+            ? OrderPaymentStatus.Refunded
+            : OrderPaymentStatus.PartiallyRefunded;
+    }
 
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
