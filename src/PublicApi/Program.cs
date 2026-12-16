@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -8,12 +8,15 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -24,6 +27,28 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Configuration.AddEnvironmentVariables();
+var paypalEnvironmentMappings = new Dictionary<string, string>
+{
+    ["PayPal:ClientId"] = "PAYPAL_CLIENT_ID",
+    ["PayPal:ClientSecret"] = "PAYPAL_CLIENT_SECRET",
+    ["PayPal:Environment"] = "PAYPAL_ENVIRONMENT",
+    ["PayPal:Currency"] = "PAYPAL_CURRENCY"
+};
+foreach (var mapping in paypalEnvironmentMappings)
+{
+    var value = Environment.GetEnvironmentVariable(mapping.Value);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        builder.Configuration[mapping.Key] = value;
+    }
+}
+var paypalBaseUrlOverride = Environment.GetEnvironmentVariable("PAYPAL_BASE_URL");
+if (!string.IsNullOrWhiteSpace(paypalBaseUrlOverride))
+{
+    builder.Configuration["PayPal:BaseUrl"] = paypalBaseUrlOverride;
+}
 
 builder.Services.AddEndpoints();
 
@@ -44,6 +69,10 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddSingleton<IPayPalClient, PayPalClient>();
+builder.Services.AddSingleton<PaymentOperationLock>();
+builder.Services.AddScoped<PaymentService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -179,3 +208,6 @@ app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
 
 public partial class Program { }
+
+
+
