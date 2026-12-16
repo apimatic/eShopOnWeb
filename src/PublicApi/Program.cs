@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +16,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,8 +25,24 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
+using PayPalServerSdk.Core.Configuration;
+using PayPalServerSdk.Servers;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+var paypalEnvOverrides = new Dictionary<string, string?>();
+AddEnvOverride(paypalEnvOverrides, "PayPal:ClientId", "PAYPAL_CLIENT_ID");
+AddEnvOverride(paypalEnvOverrides, "PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+AddEnvOverride(paypalEnvOverrides, "PayPal:Environment", "PAYPAL_ENVIRONMENT");
+AddEnvOverride(paypalEnvOverrides, "PayPal:Currency", "PAYPAL_CURRENCY");
+AddEnvOverride(paypalEnvOverrides, "PayPal:BaseUrl", "PAYPAL_BASE_URL");
+if (paypalEnvOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalEnvOverrides);
+}
 
 builder.Services.AddEndpoints();
 
@@ -44,6 +63,51 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+builder.Services.AddOptions<PayPalSettings>()
+    .Bind(builder.Configuration.GetSection("PayPal"))
+    .Validate(s => !string.IsNullOrWhiteSpace(s.ClientId), "PayPal:ClientId is not configured. Set PAYPAL_CLIENT_ID or PayPal:ClientId.")
+    .Validate(s => !string.IsNullOrWhiteSpace(s.ClientSecret), "PayPal:ClientSecret is not configured. Set PAYPAL_CLIENT_SECRET or PayPal:ClientSecret.")
+    .Validate(s => !string.IsNullOrWhiteSpace(s.Environment), "PayPal:Environment is not configured. Set PAYPAL_ENVIRONMENT or PayPal:Environment.")
+    .Validate(s => string.Equals(s.Environment?.Trim(), "sandbox", StringComparison.OrdinalIgnoreCase), "PayPal:Environment must be 'sandbox' (this SDK targets the PayPal sandbox).")
+    .Validate(s => !string.IsNullOrWhiteSpace(s.Currency) && s.Currency.Trim().Length == 3 && s.Currency.Trim().All(char.IsLetter), "PayPal:Currency must be a 3-letter ISO currency code.")
+    .Validate(s => string.IsNullOrWhiteSpace(s.BaseUrl) || Uri.TryCreate(s.BaseUrl, UriKind.Absolute, out _), "PayPal:BaseUrl must be an absolute URL when set.")
+    .ValidateOnStart();
+
+builder.Services.AddPayPalServerSdkClient(options =>
+{
+    var paypalSettings = builder.Configuration.GetSection("PayPal").Get<PayPalSettings>() ?? new PayPalSettings();
+    options.Oauth2 = new OAuth2ClientCredentials
+    {
+        ClientId = paypalSettings.ClientId,
+        ClientSecret = paypalSettings.ClientSecret
+    };
+    options.Environment = ServerEnvironment.Sandbox;
+    options.Timeout = TimeSpan.FromSeconds(20);
+    options.Retry = new RetryOptions { MaxRetries = 3 };
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        LogRequestHeaders = false,
+        LogResponseHeaders = false,
+        RedactedKeys = new[]
+        {
+            "sig", "signature", "access_token", "apikey", "api_key", "client_secret",
+            "password", "refresh_token", "code", "assertion", "client_assertion",
+            "number", "security_code", "cvv", "cvc", "card"
+        }
+    };
+    if (!string.IsNullOrWhiteSpace(paypalSettings.BaseUrl))
+    {
+        options.Server.Default.Sandbox.BaseUrl = paypalSettings.BaseUrl!;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddScoped<PayPalService>();
+builder.Services.AddScoped<PaymentWorkflowService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -178,4 +242,14 @@ app.MapEndpoints();
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
 
-public partial class Program { }
+public partial class Program
+{
+    private static void AddEnvOverride(Dictionary<string, string?> map, string configKey, string envName)
+    {
+        var value = Environment.GetEnvironmentVariable(envName);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            map[configKey] = value;
+        }
+    }
+}

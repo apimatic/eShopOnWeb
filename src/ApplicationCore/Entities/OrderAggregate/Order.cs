@@ -22,6 +22,8 @@ public class Order : BaseEntity, IAggregateRoot
     public string BuyerId { get; private set; }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
+    public OrderPaymentStatus PaymentStatus { get; private set; } = OrderPaymentStatus.AwaitingPayment;
+    public OrderFulfilmentStatus FulfilmentStatus { get; private set; } = OrderFulfilmentStatus.NotFulfilled;
 
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
@@ -43,5 +45,49 @@ public class Order : BaseEntity, IAggregateRoot
             total += item.UnitPrice * item.Units;
         }
         return total;
+    }
+
+    public void MarkPaymentAuthorized()
+    {
+        if (PaymentStatus is not (OrderPaymentStatus.AwaitingPayment or OrderPaymentStatus.Authorized))
+        {
+            throw new InvalidOperationException($"Cannot authorize order {Id} in payment state {PaymentStatus}.");
+        }
+
+        PaymentStatus = OrderPaymentStatus.Authorized;
+    }
+
+    public void MarkCaptured()
+    {
+        if (PaymentStatus is not (OrderPaymentStatus.Authorized or OrderPaymentStatus.Captured))
+        {
+            throw new InvalidOperationException($"Cannot capture order {Id} in payment state {PaymentStatus}.");
+        }
+
+        PaymentStatus = OrderPaymentStatus.Captured;
+        FulfilmentStatus = OrderFulfilmentStatus.Fulfilled;
+    }
+
+    public void MarkCancelled()
+    {
+        if (PaymentStatus is OrderPaymentStatus.Captured or OrderPaymentStatus.PartiallyRefunded or OrderPaymentStatus.Refunded)
+        {
+            throw new InvalidOperationException($"Cannot cancel order {Id} after capture.");
+        }
+
+        PaymentStatus = OrderPaymentStatus.Cancelled;
+        FulfilmentStatus = OrderFulfilmentStatus.Cancelled;
+    }
+
+    public void ApplyRefund(decimal totalRefunded, decimal capturedAmount)
+    {
+        if (PaymentStatus is not (OrderPaymentStatus.Captured or OrderPaymentStatus.PartiallyRefunded or OrderPaymentStatus.Refunded))
+        {
+            throw new InvalidOperationException($"Cannot refund order {Id} in payment state {PaymentStatus}.");
+        }
+
+        PaymentStatus = totalRefunded >= capturedAmount
+            ? OrderPaymentStatus.Refunded
+            : OrderPaymentStatus.PartiallyRefunded;
     }
 }
