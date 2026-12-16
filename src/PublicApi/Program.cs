@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -24,6 +25,36 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var paypalEnvironmentMap = new Dictionary<string, string>
+{
+    ["ClientId"] = "PAYPAL_CLIENT_ID",
+    ["ClientSecret"] = "PAYPAL_CLIENT_SECRET",
+    ["Environment"] = "PAYPAL_ENVIRONMENT",
+    ["Currency"] = "PAYPAL_CURRENCY",
+    ["BaseUrl"] = "PAYPAL_BASE_URL"
+};
+foreach (var mapping in paypalEnvironmentMap)
+{
+    var configurationKey = $"{PayPalSettings.SectionName}:{mapping.Key}";
+    if (string.IsNullOrWhiteSpace(builder.Configuration[configurationKey]))
+    {
+        var environmentValue = Environment.GetEnvironmentVariable(mapping.Value);
+        if (!string.IsNullOrWhiteSpace(environmentValue))
+        {
+            builder.Configuration[configurationKey] = environmentValue;
+        }
+    }
+}
+
+builder.Services.Configure<PayPalSettings>(builder.Configuration.GetSection(PayPalSettings.SectionName));
+builder.Services.AddHttpClient("PayPal", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+builder.Services.AddSingleton<IPayPalClient, PayPalClient>();
+builder.Services.AddSingleton<KeyedLock>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 builder.Services.AddEndpoints();
 
@@ -154,7 +185,11 @@ if (app.Environment.IsDevelopment())
 
 app.UseMiddleware<ExceptionMiddleware>();
 
-app.UseHttpsRedirection();
+var useOnlyInMemoryDatabase = builder.Configuration.GetValue<bool>("UseOnlyInMemoryDatabase");
+if (!useOnlyInMemoryDatabase)
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseRouting();
 
@@ -179,3 +214,4 @@ app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
 
 public partial class Program { }
+
