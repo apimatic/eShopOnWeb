@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using Microsoft.eShopWeb.PublicApi.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +86,25 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+
+var paypalEnvironmentValues = new Dictionary<string, string?>();
+AddPayPalEnvironmentValue(paypalEnvironmentValues, "PayPal:ClientId", "PAYPAL_CLIENT_ID");
+AddPayPalEnvironmentValue(paypalEnvironmentValues, "PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+AddPayPalEnvironmentValue(paypalEnvironmentValues, "PayPal:Environment", "PAYPAL_ENVIRONMENT");
+AddPayPalEnvironmentValue(paypalEnvironmentValues, "PayPal:Currency", "PAYPAL_CURRENCY");
+AddPayPalEnvironmentValue(paypalEnvironmentValues, "PayPal:BaseUrl", "PAYPAL_BASE_URL");
+if (paypalEnvironmentValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalEnvironmentValues);
+}
+
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection(PayPalOptions.SectionName));
+builder.Services.AddHttpClient<PayPalClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddScoped<PaymentService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -177,5 +198,17 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddPayPalEnvironmentValue(
+    IDictionary<string, string?> values,
+    string configurationKey,
+    string environmentVariable)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        values[configurationKey] = value;
+    }
+}
 
 public partial class Program { }
