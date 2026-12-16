@@ -1,8 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
@@ -13,6 +20,7 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,6 +32,44 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+maxioSettings.ApiKey = FirstConfigured(maxioSettings.ApiKey, builder.Configuration["MAXIO_API_KEY"]);
+maxioSettings.Subdomain = FirstConfigured(maxioSettings.Subdomain, builder.Configuration["MAXIO_SITE_SUBDOMAIN"]);
+maxioSettings.Environment = FirstConfigured(maxioSettings.Environment, builder.Configuration["MAXIO_ENVIRONMENT"]);
+ValidateMaxioSettings(maxioSettings);
+var maxioEnvironment = ParseMaxioEnvironment(maxioSettings.Environment);
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, BillingAuthorizationResultHandler>();
+builder.Services.AddScoped<IBillingCommandClaims, BillingCommandClaims>();
+builder.Services.AddScoped<MaxioBillingService>();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey!,
+        Password = "x",
+    };
+    options.Environment = maxioEnvironment;
+    options.Timeout = TimeSpan.FromSeconds(20);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+    options.Logging = new LoggingOptions { LogRequestBody = false };
+
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+    }
+    else
+    {
+        options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+        options.Server.Production.Eu.Site = maxioSettings.Subdomain!;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
 
 builder.Services.AddEndpoints();
 
@@ -177,5 +223,51 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static string? FirstConfigured(string? primary, string? fallback) =>
+    !string.IsNullOrWhiteSpace(primary) ? primary : fallback;
+
+static void ValidateMaxioSettings(MaxioSettings settings)
+{
+    if (string.IsNullOrWhiteSpace(settings.ApiKey))
+    {
+        throw new InvalidOperationException(
+            "Maxio:ApiKey is not configured. Set it with user-secrets, a secret store, or configuration before starting the app.");
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.BaseUrl))
+    {
+        if (string.IsNullOrWhiteSpace(settings.Subdomain))
+        {
+            throw new InvalidOperationException(
+                "Maxio:Subdomain is not configured. Set it with user-secrets, a secret store, or configuration before starting the app.");
+        }
+    }
+    else if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUri) ||
+             (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
+    {
+        throw new InvalidOperationException("Maxio:BaseUrl must be an absolute http or https URL.");
+    }
+
+    _ = ParseMaxioEnvironment(settings.Environment);
+}
+
+static ServerEnvironment ParseMaxioEnvironment(string? value)
+{
+    var normalized = value?.Trim();
+
+    if (string.IsNullOrWhiteSpace(normalized) ||
+        string.Equals(normalized, "US", StringComparison.OrdinalIgnoreCase))
+    {
+        return ServerEnvironment.Us;
+    }
+
+    if (string.Equals(normalized, "EU", StringComparison.OrdinalIgnoreCase))
+    {
+        return ServerEnvironment.Eu;
+    }
+
+    throw new InvalidOperationException("Maxio:Environment must be US or EU.");
+}
 
 public partial class Program { }
