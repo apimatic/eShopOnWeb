@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.Json.Serialization;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -8,16 +9,19 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -25,7 +29,21 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var payPalEnvironmentOverrides = new Dictionary<string, string?>();
+AddIfPresent(payPalEnvironmentOverrides, "PayPal:ClientId", Environment.GetEnvironmentVariable("PAYPAL_CLIENT_ID"));
+AddIfPresent(payPalEnvironmentOverrides, "PayPal:ClientSecret", Environment.GetEnvironmentVariable("PAYPAL_CLIENT_SECRET"));
+AddIfPresent(payPalEnvironmentOverrides, "PayPal:Environment", Environment.GetEnvironmentVariable("PAYPAL_ENVIRONMENT"));
+AddIfPresent(payPalEnvironmentOverrides, "PayPal:Currency", Environment.GetEnvironmentVariable("PAYPAL_CURRENCY"));
+if (payPalEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentOverrides);
+}
+
 builder.Services.AddEndpoints();
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -44,6 +62,13 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+var payPalSection = builder.Configuration.GetSection("PayPal");
+builder.Services.Configure<PayPalSettings>(payPalSection);
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<PayPalSettings>>().Value);
+builder.Services.AddSingleton<IPayPalClient, PayPalClient>();
+builder.Services.AddScoped<IOrderPaymentService, OrderPaymentService>();
+builder.Services.AddHttpContextAccessor();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -177,5 +202,13 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddIfPresent(Dictionary<string, string?> values, string key, string? value)
+{
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        values[key] = value;
+    }
+}
 
 public partial class Program { }
