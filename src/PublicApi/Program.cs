@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -84,6 +85,34 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var maxioEnvironmentFallbacks = new Dictionary<string, string>
+{
+    ["Maxio:ApiKey"] = "MAXIO_API_KEY",
+    ["Maxio:Subdomain"] = "MAXIO_SITE_SUBDOMAIN",
+    ["Maxio:ProductFamilyHandle"] = "MAXIO_DEFAULT_PRODUCT_FAMILY"
+};
+var maxioFallbackValues = new Dictionary<string, string?>();
+foreach (var (configKey, environmentVariable) in maxioEnvironmentFallbacks)
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[configKey]))
+    {
+        var environmentValue = Environment.GetEnvironmentVariable(environmentVariable);
+        if (!string.IsNullOrWhiteSpace(environmentValue))
+        {
+            maxioFallbackValues[configKey] = environmentValue.Trim();
+        }
+    }
+}
+if (maxioFallbackValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioFallbackValues);
+}
+
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<IMaxioApiClient, MaxioApiClient>();
+builder.Services.AddSingleton<KeyedAsyncLock>();
+builder.Services.AddScoped<ISubscriptionService, MaxioSubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

@@ -1,19 +1,24 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly ILogger<ExceptionMiddleware> _logger;
 
-    public ExceptionMiddleware(RequestDelegate next)
+    public ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
     {
         _next = next;
+        _logger = logger;
     }
 
     public async Task InvokeAsync(HttpContext httpContext)
@@ -24,7 +29,7 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -32,23 +37,71 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        switch (exception)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
+            case SubscriptionPlanNotFoundException notFoundException:
+                await WriteErrorAsync(context, (int)HttpStatusCode.NotFound, notFoundException.Message);
+                break;
+
+            case BillingConfigurationException configurationException:
+                _logger.LogError(configurationException, "Subscription billing configuration error.");
+                await WriteErrorAsync(context, (int)HttpStatusCode.ServiceUnavailable, configurationException.Message);
+                break;
+
+            case BillingProviderException providerException:
+                await HandleBillingProviderExceptionAsync(context, providerException);
+                break;
+
+            case DuplicateException duplicationException:
+                await WriteErrorAsync(context, (int)HttpStatusCode.Conflict, duplicationException.Message);
+                break;
+
+            case ArgumentException argumentException:
+                await WriteErrorAsync(context, (int)HttpStatusCode.BadRequest, argumentException.Message);
+                break;
+
+            default:
+                _logger.LogError(exception, "Unhandled exception.");
+                await WriteErrorAsync(context, (int)HttpStatusCode.InternalServerError, exception.Message);
+                break;
         }
-        else
-        {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+    }
+
+    private async Task HandleBillingProviderExceptionAsync(HttpContext context, BillingProviderException exception)
+    {
+        var statusCode = exception.IsTimeout
+            ? (int)HttpStatusCode.GatewayTimeout
+            : exception.UpstreamStatusCode == (int)HttpStatusCode.UnprocessableEntity
+                ? (int)HttpStatusCode.UnprocessableEntity
+                : (int)HttpStatusCode.BadGateway;
+
+        var message = exception.UpstreamStatusCode == (int)HttpStatusCode.UnprocessableEntity
+            ? "The billing provider rejected the request."
+            : exception.Message;
+
+        _logger.LogWarning(
+            exception,
+            "Billing provider error. Upstream status: {UpstreamStatusCode}",
+            exception.UpstreamStatusCode);
+
+        await WriteErrorAsync(
+            context,
+            statusCode,
+            message,
+            exception.UpstreamStatusCode == (int)HttpStatusCode.UnprocessableEntity ? exception.Errors : null);
+    }
+
+    private static async Task WriteErrorAsync(
+        HttpContext context,
+        int statusCode,
+        string message,
+        IReadOnlyList<string>? errors = null)
+    {
+        context.Response.StatusCode = statusCode;
+        var payload = errors is { Count: > 0 }
+            ? JsonSerializer.Serialize(new { statusCode, message, errors })
+            : JsonSerializer.Serialize(new { statusCode, message });
+
+        await context.Response.WriteAsync(payload);
     }
 }
