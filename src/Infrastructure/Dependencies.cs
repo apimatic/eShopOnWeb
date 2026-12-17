@@ -1,6 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
+using Microsoft.eShopWeb.Infrastructure.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,6 +13,19 @@ public static class Dependencies
 {
     public static void ConfigureServices(IConfiguration configuration, IServiceCollection services)
     {
+        var payPalSection = configuration.GetSection("PayPal");
+        services.Configure<PayPalSettings>(options =>
+        {
+            options.ClientId = payPalSection["ClientId"] ?? string.Empty;
+            options.ClientSecret = payPalSection["ClientSecret"] ?? string.Empty;
+            options.Environment = payPalSection["Environment"] ?? string.Empty;
+            options.Currency = payPalSection["Currency"] ?? string.Empty;
+            options.BaseUrl = payPalSection["BaseUrl"];
+        });
+        services.AddSingleton<IPayPalClient, PayPalClient>();
+        services.AddSingleton<KeyedAsyncLock>();
+        services.AddScoped<IPaymentService, PaymentService>();
+
         bool useOnlyInMemoryDatabase = false;
         if (configuration["UseOnlyInMemoryDatabase"] != null)
         {

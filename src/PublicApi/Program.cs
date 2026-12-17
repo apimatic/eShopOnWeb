@@ -25,6 +25,26 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var payPalEnvironmentSettings = new Dictionary<string, string?>();
+void MapPayPalEnvironmentVariable(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        payPalEnvironmentSettings[configurationKey] = value;
+    }
+}
+
+MapPayPalEnvironmentVariable("PAYPAL_CLIENT_ID", "PayPal:ClientId");
+MapPayPalEnvironmentVariable("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+MapPayPalEnvironmentVariable("PAYPAL_ENVIRONMENT", "PayPal:Environment");
+MapPayPalEnvironmentVariable("PAYPAL_CURRENCY", "PayPal:Currency");
+MapPayPalEnvironmentVariable("PAYPAL_BASE_URL", "PayPal:BaseUrl");
+if (payPalEnvironmentSettings.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(payPalEnvironmentSettings);
+}
+
 builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
@@ -50,6 +70,7 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
