@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -26,6 +27,15 @@ using MinimalApi.Endpoint.Extensions;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
+
+AddMaxioEnvironmentFallback(builder.Configuration, builder.Configuration);
+builder.Services.AddHttpContextAccessor();
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<IMaxioApiClient, MaxioApiClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddScoped<ISubscriptionService, MaxioSubscriptionService>();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -154,12 +164,16 @@ if (app.Environment.IsDevelopment())
 
 app.UseMiddleware<ExceptionMiddleware>();
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -177,5 +191,37 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddMaxioEnvironmentFallback(IConfigurationBuilder configurationBuilder, IConfiguration configuration)
+{
+    var values = new Dictionary<string, string?>();
+    if (string.IsNullOrWhiteSpace(configuration["Maxio:ApiKey"]))
+    {
+        AddIfPresent(values, "Maxio:ApiKey", Environment.GetEnvironmentVariable("MAXIO_API_KEY"));
+    }
+
+    if (string.IsNullOrWhiteSpace(configuration["Maxio:Subdomain"]))
+    {
+        AddIfPresent(values, "Maxio:Subdomain", Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN"));
+    }
+
+    if (string.IsNullOrWhiteSpace(configuration["Maxio:ProductFamilyHandle"]))
+    {
+        AddIfPresent(values, "Maxio:ProductFamilyHandle", Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY"));
+    }
+
+    if (values.Count > 0)
+    {
+        configurationBuilder.AddInMemoryCollection(values);
+    }
+}
+
+static void AddIfPresent(Dictionary<string, string?> values, string key, string? value)
+{
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        values[key] = value;
+    }
+}
 
 public partial class Program { }
