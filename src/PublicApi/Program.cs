@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +19,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -29,9 +35,62 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+MaxioSettings.AddEnvironmentFallback(builder.Configuration);
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.SectionName))
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ApiKey),
+        "Maxio:ApiKey is not configured. Set it via environment variable, user-secrets, or your secret store before starting the app.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.Subdomain),
+        "Maxio:Subdomain is not configured. Set it via environment variable, user-secrets, or your secret store before starting the app.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ProductFamilyHandle),
+        "Maxio:ProductFamilyHandle is not configured. Set it via environment variable, user-secrets, or your secret store before starting the app.")
+    .Validate(settings => string.IsNullOrWhiteSpace(settings.BaseUrl) ||
+        (Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUri) &&
+         (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps)),
+        "Maxio:BaseUrl must be an absolute HTTP or HTTPS URL when configured.")
+    .ValidateOnStart();
+
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        options.BasicAuth = new BasicAuthCredentials
+        {
+            Username = maxioSettings.ApiKey,
+            Password = "x"
+        };
+        options.Environment = ServerEnvironment.Us;
+        options.Timeout = TimeSpan.FromSeconds(10);
+        options.Retry = new RetryOptions();
+        options.Logging = options.Logging with
+        {
+            LogRequestBody = false,
+            LogRequestHeaders = false,
+            LogResponseHeaders = false
+        };
+
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+            options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+        }
+        else
+        {
+            options.Server.Production.Us.Site = maxioSettings.Subdomain;
+            options.Server.Production.Eu.Site = maxioSettings.Subdomain;
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+
+builder.Services.AddScoped<ISubscriptionClaimStore, SubscriptionClaimStore>();
+builder.Services.AddScoped<ICallerIdentityResolver, CallerIdentityResolver>();
+builder.Services.AddScoped<ISubscriptionBillingService, SubscriptionBillingService>();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
@@ -55,6 +114,8 @@ var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(config =>
 {
