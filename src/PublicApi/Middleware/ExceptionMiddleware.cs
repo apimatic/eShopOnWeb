@@ -1,15 +1,18 @@
-﻿using System;
+using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Payments.PayPal;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
     private readonly RequestDelegate _next;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public ExceptionMiddleware(RequestDelegate next)
     {
@@ -24,7 +27,7 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -40,6 +43,28 @@ public class ExceptionMiddleware
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
             }.ToString());
+        }
+        else if (exception is PaymentOperationException paymentException)
+        {
+            context.Response.StatusCode = paymentException.StatusCode;
+            var payload = new
+            {
+                statusCode = context.Response.StatusCode,
+                message = paymentException.Message,
+                code = paymentException.Code
+            };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
+        }
+        else if (exception is PayPalApiException payPalException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.BadGateway;
+            var payload = new
+            {
+                statusCode = context.Response.StatusCode,
+                message = $"PayPal integration error: {payPalException.SafeSummary()}",
+                code = payPalException.ErrorName ?? "PAYPAL_ERROR"
+            };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload, JsonOptions));
         }
         else
         {

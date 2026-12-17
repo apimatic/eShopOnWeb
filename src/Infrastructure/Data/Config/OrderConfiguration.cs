@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate;
 
@@ -41,5 +41,29 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         });
 
         builder.Navigation(x => x.ShipToAddress).IsRequired();
+
+        builder.Property(o => o.PaymentReference)
+            .HasMaxLength(64);
+
+        builder.Property(o => o.CapturedAmount)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(o => o.PayPalFee)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(o => o.NetAmount)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(o => o.RefundedAmount)
+            .HasColumnType("decimal(18,2)");
+
+        builder.HasMany(o => o.Refunds)
+            .WithOne()
+            .HasForeignKey(r => r.OrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        var refundsNavigation = builder.Metadata.FindNavigation(nameof(Order.Refunds));
+        refundsNavigation?.SetPropertyAccessMode(PropertyAccessMode.Field);
     }
 }
+
