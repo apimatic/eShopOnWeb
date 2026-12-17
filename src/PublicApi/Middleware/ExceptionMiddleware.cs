@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
@@ -22,10 +23,31 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (PaymentException ex)
+        {
+            await HandlePaymentExceptionAsync(httpContext, ex);
+        }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
+    }
+
+    private static async Task HandlePaymentExceptionAsync(HttpContext context, PaymentException exception)
+    {
+        if (context.Response.HasStarted)
+        {
+            return;
+        }
+
+        context.Response.ContentType = "application/json";
+        context.Response.StatusCode = exception.StatusCode;
+        await context.Response.WriteAsync(JsonSerializer.Serialize(new
+        {
+            statusCode = exception.StatusCode,
+            code = exception.Code,
+            message = exception.Message
+        }));
     }
 
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)

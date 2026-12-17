@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -27,6 +27,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
 
+BindPayPalEnvironment(builder.Configuration);
+
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
@@ -44,6 +46,10 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.Configure<Microsoft.eShopWeb.ApplicationCore.Configuration.PayPalOptions>(
+    builder.Configuration.GetSection(Microsoft.eShopWeb.ApplicationCore.Configuration.PayPalOptions.SectionName));
+builder.Services.AddSingleton<Microsoft.eShopWeb.Infrastructure.Services.PayPal.IPayPalClient, Microsoft.eShopWeb.Infrastructure.Services.PayPal.PayPalClient>();
+builder.Services.AddScoped<IPaymentService, Microsoft.eShopWeb.Infrastructure.Services.PaymentService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -177,5 +183,32 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void BindPayPalEnvironment(IConfiguration configuration)
+{
+    var mappings = new (string ConfigKey, string EnvName)[]
+    {
+        ("PayPal:ClientId", "PAYPAL_CLIENT_ID"),
+        ("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET"),
+        ("PayPal:Environment", "PAYPAL_ENVIRONMENT"),
+        ("PayPal:Currency", "PAYPAL_CURRENCY"),
+        ("PayPal:BaseUrl", "PAYPAL_BASE_URL")
+    };
+
+    foreach (var (configKey, envName) in mappings)
+    {
+        var directEnvValue = Environment.GetEnvironmentVariable(configKey.Replace(":", "__"));
+        if (!string.IsNullOrWhiteSpace(directEnvValue))
+        {
+            continue;
+        }
+
+        var envValue = Environment.GetEnvironmentVariable(envName);
+        if (!string.IsNullOrWhiteSpace(envValue))
+        {
+            configuration[configKey] = envValue;
+        }
+    }
+}
 
 public partial class Program { }
