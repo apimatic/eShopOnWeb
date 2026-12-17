@@ -31,6 +31,15 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+var maxioEnvironmentOverrides = new Dictionary<string, string?>();
+AddConfigIfMissing(builder.Configuration, maxioEnvironmentOverrides, "Maxio:ApiKey", "MAXIO_API_KEY");
+AddConfigIfMissing(builder.Configuration, maxioEnvironmentOverrides, "Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN");
+AddConfigIfMissing(builder.Configuration, maxioEnvironmentOverrides, "Maxio:ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY");
+if (maxioEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentOverrides);
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
@@ -177,5 +186,23 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddConfigIfMissing(
+    IConfiguration configuration,
+    IDictionary<string, string?> overrides,
+    string configurationKey,
+    string environmentVariable)
+{
+    if (!string.IsNullOrWhiteSpace(configuration[configurationKey]))
+    {
+        return;
+    }
+
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        overrides[configurationKey] = value;
+    }
+}
 
 public partial class Program { }
