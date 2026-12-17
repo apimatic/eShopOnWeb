@@ -15,15 +15,15 @@
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
-      "applicationUrl": "https://localhost:509843;http://localhost:50984"
+      "applicationUrl": "https://localhost:50983;http://localhost:50984"
     },
     "WSL": {
       "commandName": "WSL2",
       "launchBrowser": true,
-      "launchUrl": "https://localhost:509843/swagger",
+      "launchUrl": "https://localhost:50983/swagger",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ASPNETCORE_URLS": "https://localhost:509843;http://localhost:50984"
+        "ASPNETCORE_URLS": "https://localhost:50983;http://localhost:50984"
       },
       "distributionName": ""
     },

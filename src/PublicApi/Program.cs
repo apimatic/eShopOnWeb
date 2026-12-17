@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -29,6 +29,41 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+
+var maxioEnvironmentOverrides = new Dictionary<string, string?>();
+void MapMaxioEnvironmentVariable(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioEnvironmentOverrides[configurationKey] = value;
+    }
+}
+
+MapMaxioEnvironmentVariable("MAXIO_API_KEY", "Maxio:ApiKey");
+MapMaxioEnvironmentVariable("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain");
+MapMaxioEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle");
+MapMaxioEnvironmentVariable("MAXIO_BASE_URL", "Maxio:BaseUrl");
+
+if (!maxioEnvironmentOverrides.ContainsKey("Maxio:BaseUrl") &&
+    string.IsNullOrWhiteSpace(builder.Configuration["Maxio:BaseUrl"]) &&
+    string.Equals(Environment.GetEnvironmentVariable("MAXIO_ENVIRONMENT"), "EU", StringComparison.OrdinalIgnoreCase))
+{
+    var subdomain = maxioEnvironmentOverrides.TryGetValue("Maxio:Subdomain", out var mappedSubdomain)
+        ? mappedSubdomain
+        : builder.Configuration["Maxio:Subdomain"];
+    if (!string.IsNullOrWhiteSpace(subdomain))
+    {
+        maxioEnvironmentOverrides["Maxio:BaseUrl"] = $"https://{subdomain!.Trim()}.ebilling.maxio.com";
+    }
+}
+
+if (maxioEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentOverrides);
+}
+
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -50,6 +85,7 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -160,6 +196,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
