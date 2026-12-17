@@ -17,11 +17,33 @@ public class Order : BaseEntity, IAggregateRoot
         BuyerId = buyerId;
         ShipToAddress = shipToAddress;
         _orderItems = items;
+        PaymentReference = $"ESHOP-{Guid.NewGuid():N}";
     }
 
     public string BuyerId { get; private set; }
+    public string PaymentReference { get; private set; }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
+
+    public OrderPaymentStatus PaymentStatus { get; private set; } = OrderPaymentStatus.AwaitingPayment;
+    public OrderFulfillmentStatus FulfillmentStatus { get; private set; } = OrderFulfillmentStatus.NotFulfilled;
+    public string? PaymentCurrency { get; private set; }
+    public string? PayPalOrderId { get; private set; }
+    public int? UsedPaymentMethodId { get; private set; }
+    public string? AuthorizationId { get; private set; }
+    public string? AuthorizationStatus { get; private set; }
+    public DateTimeOffset? AuthorizedAt { get; private set; }
+    public DateTimeOffset? AuthorizationExpiresAt { get; private set; }
+    public string? CaptureId { get; private set; }
+    public string? CaptureStatus { get; private set; }
+    public decimal? CapturedAmount { get; private set; }
+    public decimal? PayPalFee { get; private set; }
+    public decimal? NetAmount { get; private set; }
+    public DateTimeOffset? CapturedAt { get; private set; }
+    public DateTimeOffset? FulfilledAt { get; private set; }
+    public DateTimeOffset? CancelledAt { get; private set; }
+    public decimal RefundedAmount { get; private set; }
+    public string? PaymentFailureReason { get; private set; }
 
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
@@ -43,5 +65,100 @@ public class Order : BaseEntity, IAggregateRoot
             total += item.UnitPrice * item.Units;
         }
         return total;
+    }
+
+    public void SetPayPalOrderId(string payPalOrderId)
+    {
+        PayPalOrderId = payPalOrderId;
+    }
+
+    public void SetPaymentAuthorized(
+        string payPalOrderId,
+        string authorizationId,
+        string? authorizationStatus,
+        DateTimeOffset authorizedAt,
+        DateTimeOffset? authorizationExpiresAt,
+        string currency,
+        int? usedPaymentMethodId)
+    {
+        PayPalOrderId = payPalOrderId;
+        AuthorizationId = authorizationId;
+        AuthorizationStatus = authorizationStatus;
+        AuthorizedAt = authorizedAt;
+        AuthorizationExpiresAt = authorizationExpiresAt;
+        PaymentCurrency = currency;
+        UsedPaymentMethodId = usedPaymentMethodId;
+        PaymentStatus = OrderPaymentStatus.Authorized;
+        PaymentFailureReason = null;
+    }
+
+    public void SetAuthorizationRenewed(
+        string authorizationId,
+        string? authorizationStatus,
+        DateTimeOffset authorizedAt,
+        DateTimeOffset? authorizationExpiresAt)
+    {
+        AuthorizationId = authorizationId;
+        AuthorizationStatus = authorizationStatus;
+        AuthorizedAt = authorizedAt;
+        AuthorizationExpiresAt = authorizationExpiresAt;
+    }
+
+    public void SetPaymentCancelled(string? authorizationStatus, DateTimeOffset cancelledAt)
+    {
+        if (!string.IsNullOrWhiteSpace(authorizationStatus))
+        {
+            AuthorizationStatus = authorizationStatus;
+        }
+        PaymentStatus = OrderPaymentStatus.Cancelled;
+        FulfillmentStatus = OrderFulfillmentStatus.Cancelled;
+        CancelledAt = cancelledAt;
+    }
+
+    public void SetPaymentFulfilled(
+        string captureId,
+        string? captureStatus,
+        decimal capturedAmount,
+        decimal payPalFee,
+        decimal netAmount,
+        string currency,
+        DateTimeOffset capturedAt)
+    {
+        CaptureId = captureId;
+        CaptureStatus = captureStatus;
+        CapturedAmount = capturedAmount;
+        PayPalFee = payPalFee;
+        NetAmount = netAmount;
+        PaymentCurrency = currency;
+        CapturedAt = capturedAt;
+        FulfilledAt = capturedAt;
+        AuthorizationStatus = "CAPTURED";
+        PaymentStatus = OrderPaymentStatus.Captured;
+        FulfillmentStatus = OrderFulfillmentStatus.Fulfilled;
+        PaymentFailureReason = null;
+    }
+
+    public void SetRefundedAmount(decimal refundedAmount)
+    {
+        RefundedAmount = refundedAmount;
+        if (CapturedAmount.HasValue && refundedAmount >= CapturedAmount.Value)
+        {
+            PaymentStatus = OrderPaymentStatus.Refunded;
+        }
+        else if (refundedAmount > 0)
+        {
+            PaymentStatus = OrderPaymentStatus.PartiallyRefunded;
+        }
+    }
+
+    public void MarkPaymentUnknown(string reason)
+    {
+        PaymentStatus = OrderPaymentStatus.Unknown;
+        PaymentFailureReason = reason;
+    }
+
+    public void SetPaymentFailureReason(string? reason)
+    {
+        PaymentFailureReason = reason;
     }
 }

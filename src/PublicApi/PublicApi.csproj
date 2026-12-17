@@ -29,11 +29,25 @@
     <PackageReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Design" />
 
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
+
+    <!-- Align transitive dependencies with the PayPal Server SDK's netstandard2.0 package set. -->
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" VersionOverride="10.0.16" />
+    <PackageReference Include="Microsoft.Bcl.TimeProvider" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Http" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Options" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Primitives" VersionOverride="10.0.8" />
+    <PackageReference Include="System.Diagnostics.DiagnosticSource" VersionOverride="10.0.8" />
+    <PackageReference Include="System.Net.Http.Json" VersionOverride="10.0.8" />
+    <PackageReference Include="System.Net.ServerSentEvents" VersionOverride="10.0.8" />
+    <PackageReference Include="System.Text.Json" VersionOverride="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\marketplace\plugins\paypal-server-sdk\sdk\dotnet\src\PayPalServerSdk\PayPalServerSdk.csproj" />
   </ItemGroup>
 
 
