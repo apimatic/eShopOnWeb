@@ -31,6 +31,26 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+var maxioEnvironmentMapping = new Dictionary<string, string?>
+{
+    ["Maxio:ApiKey"] = Environment.GetEnvironmentVariable("MAXIO_API_KEY"),
+    ["Maxio:Subdomain"] = Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN"),
+    ["Maxio:ProductFamilyHandle"] = Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY"),
+    ["Maxio:BaseUrl"] = Environment.GetEnvironmentVariable("MAXIO_BASE_URL")
+};
+var maxioConfigurationOverrides = new Dictionary<string, string?>();
+foreach (var mapping in maxioEnvironmentMapping)
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[mapping.Key]) && !string.IsNullOrWhiteSpace(mapping.Value))
+    {
+        maxioConfigurationOverrides[mapping.Key] = mapping.Value;
+    }
+}
+if (maxioConfigurationOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioConfigurationOverrides);
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
