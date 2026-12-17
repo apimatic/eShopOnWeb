@@ -32,23 +32,33 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        int statusCode;
+        if (exception is DuplicateException)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
+            statusCode = (int)HttpStatusCode.Conflict;
+        }
+        else if (exception is MaxioConfigurationException)
+        {
+            statusCode = (int)HttpStatusCode.ServiceUnavailable;
+        }
+        else if (exception is SubscriptionPlanNotFoundException)
+        {
+            statusCode = (int)HttpStatusCode.NotFound;
+        }
+        else if (exception is MaxioApiException)
+        {
+            statusCode = (int)HttpStatusCode.BadGateway;
         }
         else
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
+            statusCode = (int)HttpStatusCode.InternalServerError;
         }
+
+        context.Response.StatusCode = statusCode;
+        await context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = exception.Message
+        }.ToString());
     }
 }
