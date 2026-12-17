@@ -6,9 +6,11 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
+using Microsoft.eShopWeb.ApplicationCore.Billing;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Billing.Maxio;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
@@ -84,6 +86,32 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var maxioEnvironmentFallbacks = new Dictionary<string, string?>();
+if (string.IsNullOrWhiteSpace(builder.Configuration["Maxio:ApiKey"]))
+{
+    maxioEnvironmentFallbacks["Maxio:ApiKey"] = Environment.GetEnvironmentVariable("MAXIO_API_KEY");
+}
+if (string.IsNullOrWhiteSpace(builder.Configuration["Maxio:Subdomain"]))
+{
+    maxioEnvironmentFallbacks["Maxio:Subdomain"] = Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN");
+}
+if (string.IsNullOrWhiteSpace(builder.Configuration["Maxio:ProductFamilyHandle"]))
+{
+    maxioEnvironmentFallbacks["Maxio:ProductFamilyHandle"] = Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY");
+}
+if (maxioEnvironmentFallbacks.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentFallbacks);
+}
+
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient<IMaxioBillingService, MaxioBillingService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
