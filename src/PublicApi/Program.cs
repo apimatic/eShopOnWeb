@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -31,6 +32,38 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+builder.Configuration.AddEnvironmentVariables();
+
+var paypalConfig = new Dictionary<string, string?>();
+void MapPayPalSetting(string configKey, string environmentVariable)
+{
+    var environmentValue = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(environmentValue))
+    {
+        paypalConfig[configKey] = environmentValue;
+        return;
+    }
+
+    var configuredValue = builder.Configuration[configKey];
+    if (!string.IsNullOrWhiteSpace(configuredValue))
+    {
+        paypalConfig[configKey] = configuredValue;
+    }
+}
+
+MapPayPalSetting("PayPal:ClientId", "PAYPAL_CLIENT_ID");
+MapPayPalSetting("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET");
+MapPayPalSetting("PayPal:Environment", "PAYPAL_ENVIRONMENT");
+MapPayPalSetting("PayPal:Currency", "PAYPAL_CURRENCY");
+var payPalBaseUrl = builder.Configuration["PayPal:BaseUrl"] ?? Environment.GetEnvironmentVariable("PAYPAL_BASE_URL");
+if (!string.IsNullOrWhiteSpace(payPalBaseUrl))
+{
+    paypalConfig["PayPal:BaseUrl"] = payPalBaseUrl;
+}
+
+builder.Configuration.AddInMemoryCollection(paypalConfig);
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
@@ -44,6 +77,7 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddPayPalPayments(builder.Configuration);
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
