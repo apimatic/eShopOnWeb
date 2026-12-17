@@ -1,7 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +18,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +89,51 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var maxioSection = builder.Configuration.GetSection(MaxioOptions.SectionName);
+var maxioOptions = maxioSection.Get<MaxioOptions>() ?? new MaxioOptions();
+maxioOptions.Validate();
+builder.Services.AddOptions<MaxioOptions>()
+    .Bind(maxioSection)
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey), "Maxio:ApiKey is not configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ProductFamilyHandle), "Maxio:ProductFamilyHandle is not configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.BaseUrl) || !string.IsNullOrWhiteSpace(o.Subdomain), "Maxio:Subdomain is not configured.")
+    .Validate(o => MaxioOptions.IsValidBaseUrl(o.BaseUrl), "Maxio:BaseUrl must be an absolute http or https URL.")
+    .ValidateOnStart();
+
+var maxioSubdomain = maxioOptions.Subdomain?.Trim() ?? string.Empty;
+var maxioBaseUrl = string.IsNullOrWhiteSpace(maxioOptions.BaseUrl) ? null : maxioOptions.BaseUrl;
+var maxioServerEnvironment = maxioOptions.ResolveServerEnvironment();
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioOptions.ApiKey.Trim(),
+        Password = "x"
+    };
+    options.Environment = maxioServerEnvironment;
+    options.Timeout = TimeSpan.FromSeconds(10);
+    options.Retry = new RetryOptions { MaxRetries = 2 };
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        LogRequestHeaders = false,
+        LogResponseHeaders = false
+    };
+    options.Server.Production.Us.Site = maxioSubdomain;
+    options.Server.Production.Eu.Site = maxioSubdomain;
+    if (maxioBaseUrl is not null)
+    {
+        options.Server.Production.Us.BaseUrl = maxioBaseUrl;
+        options.Server.Production.Eu.BaseUrl = maxioBaseUrl;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddScoped<IMaxioSubscriptionService, MaxioSubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
