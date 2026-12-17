@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -13,7 +18,9 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Configuration;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionBilling;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -44,6 +51,48 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+var maxioSection = builder.Configuration.GetSection("Maxio");
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(maxioSection)
+    .Validate(s => !string.IsNullOrWhiteSpace(s.ApiKey), "Maxio:ApiKey is not configured.")
+    .Validate(s => !string.IsNullOrWhiteSpace(s.BaseUrl) || !string.IsNullOrWhiteSpace(s.Subdomain), "Maxio:BaseUrl or Maxio:Subdomain is not configured.")
+    .Validate(s => !string.IsNullOrWhiteSpace(s.ProductFamilyHandle), "Maxio:ProductFamilyHandle is not configured.")
+    .ValidateOnStart();
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    var maxio = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+    options.Environment = ServerEnvironment.Us;
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxio.ApiKey,
+        Password = "x"
+    };
+    options.Timeout = TimeSpan.FromSeconds(30);
+    options.Logging = new LoggingOptions
+    {
+        LogRequestHeaders = false,
+        LogResponseHeaders = false,
+        LogRequestBody = false
+    };
+
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+    {
+        options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+        options.Server.Production.Eu.BaseUrl = maxio.BaseUrl;
+    }
+    else
+    {
+        options.Server.Production.Us.Site = maxio.Subdomain;
+        options.Server.Production.Eu.Site = maxio.Subdomain;
+    }
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddScoped<IMaxioSubscriptionBillingService, MaxioSubscriptionBillingService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -123,6 +172,20 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+var maxioSettings = app.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey))
+{
+    throw new InvalidOperationException("Maxio:ApiKey is not configured. Set it via user-secrets, environment, or your secret store before starting the app.");
+}
+if (string.IsNullOrWhiteSpace(maxioSettings.BaseUrl) && string.IsNullOrWhiteSpace(maxioSettings.Subdomain))
+{
+    throw new InvalidOperationException("Maxio:BaseUrl or Maxio:Subdomain is not configured. Set one before starting the app.");
+}
+if (string.IsNullOrWhiteSpace(maxioSettings.ProductFamilyHandle))
+{
+    throw new InvalidOperationException("Maxio:ProductFamilyHandle is not configured. Set it before starting the app.");
+}
 
 app.Logger.LogInformation("PublicApi App created...");
 
