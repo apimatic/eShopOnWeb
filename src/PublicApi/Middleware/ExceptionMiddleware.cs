@@ -24,7 +24,7 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -32,23 +32,45 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        int statusCode;
+        string message;
+
+        switch (exception)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
+            case DuplicateException duplicationException:
+                statusCode = (int)HttpStatusCode.Conflict;
+                message = duplicationException.Message;
+                break;
+            case NotFoundException notFoundException:
+                statusCode = (int)HttpStatusCode.NotFound;
+                message = notFoundException.Message;
+                break;
+            case ValidationException validationException:
+                statusCode = (int)HttpStatusCode.BadRequest;
+                message = validationException.Message;
+                break;
+            case ConflictException conflictException:
+                statusCode = (int)HttpStatusCode.Conflict;
+                message = conflictException.Message;
+                break;
+            case PaymentProviderException providerException:
+                statusCode = providerException.StatusCode is >= 400 and < 500
+                    && providerException.StatusCode is not 401 and not 403
+                    ? (int)HttpStatusCode.UnprocessableEntity
+                    : (int)HttpStatusCode.BadGateway;
+                message = providerException.Message;
+                break;
+            default:
+                statusCode = (int)HttpStatusCode.InternalServerError;
+                message = exception.Message;
+                break;
         }
-        else
+
+        context.Response.StatusCode = statusCode;
+        await context.Response.WriteAsync(new ErrorDetails
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
