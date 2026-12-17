@@ -25,6 +25,28 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var maxioOverrides = new Dictionary<string, string?>();
+if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MAXIO_API_KEY")))
+{
+    maxioOverrides["Maxio:ApiKey"] = Environment.GetEnvironmentVariable("MAXIO_API_KEY");
+}
+if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN")))
+{
+    maxioOverrides["Maxio:Subdomain"] = Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN");
+}
+if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY")))
+{
+    maxioOverrides["Maxio:ProductFamilyHandle"] = Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY");
+}
+if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MAXIO_BASE_URL")))
+{
+    maxioOverrides["Maxio:BaseUrl"] = Environment.GetEnvironmentVariable("MAXIO_BASE_URL");
+}
+if (maxioOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioOverrides);
+}
+
 builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
@@ -32,6 +54,7 @@ builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+builder.Services.AddMaxioBilling(builder.Configuration);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
@@ -160,6 +183,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
