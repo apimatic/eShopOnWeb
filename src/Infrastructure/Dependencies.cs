@@ -1,8 +1,12 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.eShopWeb.ApplicationCore.SubscriptionBilling;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
+using Microsoft.eShopWeb.Infrastructure.SubscriptionBilling;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.eShopWeb.Infrastructure;
 
@@ -36,5 +40,18 @@ public static class Dependencies
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
         }
+
+        services.Configure<MaxioOptions>(configuration.GetSection(MaxioOptions.SectionName));
+        services.AddHttpClient<IMaxioApiClient, MaxioApiClient>((serviceProvider, client) =>
+        {
+            var maxioOptions = serviceProvider.GetRequiredService<IOptions<MaxioOptions>>().Value;
+            if (maxioOptions.TryGetBaseUri(out var baseUri) && baseUri is not null)
+            {
+                client.BaseAddress = baseUri;
+            }
+
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+        services.AddScoped<ISubscriptionBillingService, SubscriptionBillingService>();
     }
 }

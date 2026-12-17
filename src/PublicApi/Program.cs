@@ -25,6 +25,24 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var maxioEnvironmentSettings = new Dictionary<string, string?>();
+void AddMaxioEnvironmentSetting(string environmentVariableName, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariableName);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioEnvironmentSettings[configurationKey] = value;
+    }
+}
+
+AddMaxioEnvironmentSetting("MAXIO_API_KEY", "Maxio:ApiKey");
+AddMaxioEnvironmentSetting("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain");
+AddMaxioEnvironmentSetting("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle");
+if (maxioEnvironmentSettings.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentSettings);
+}
+
 builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
