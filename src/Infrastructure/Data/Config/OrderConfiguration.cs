@@ -16,6 +16,14 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
             .IsRequired()
             .HasMaxLength(256);
 
+        builder.Property(b => b.OrderStatus)
+            .HasConversion<string>()
+            .HasMaxLength(32);
+
+        builder.Property(b => b.PaymentStatus)
+            .HasConversion<string>()
+            .HasMaxLength(32);
+
         builder.OwnsOne(o => o.ShipToAddress, a =>
         {
             a.WithOwner();

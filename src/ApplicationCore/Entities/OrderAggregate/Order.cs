@@ -17,11 +17,38 @@ public class Order : BaseEntity, IAggregateRoot
         BuyerId = buyerId;
         ShipToAddress = shipToAddress;
         _orderItems = items;
+        OrderStatus = OrderStatus.AwaitingPayment;
+        PaymentStatus = PaymentStatus.AwaitingPayment;
     }
 
     public string BuyerId { get; private set; }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
+    public OrderStatus OrderStatus { get; private set; } = OrderStatus.AwaitingPayment;
+    public PaymentStatus PaymentStatus { get; private set; } = PaymentStatus.AwaitingPayment;
+
+    public void MarkAuthorized()
+    {
+        OrderStatus = OrderStatus.Authorized;
+        PaymentStatus = PaymentStatus.Authorized;
+    }
+
+    public void MarkFulfilled()
+    {
+        OrderStatus = OrderStatus.Fulfilled;
+        PaymentStatus = PaymentStatus.Captured;
+    }
+
+    public void MarkCancelled()
+    {
+        OrderStatus = OrderStatus.Cancelled;
+        PaymentStatus = PaymentStatus.Voided;
+    }
+
+    public void SetPaymentStatus(PaymentStatus status)
+    {
+        PaymentStatus = status;
+    }
 
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
