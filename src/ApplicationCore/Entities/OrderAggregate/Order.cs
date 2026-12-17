@@ -22,6 +22,9 @@ public class Order : BaseEntity, IAggregateRoot
     public string BuyerId { get; private set; }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
+    public FulfillmentStatus FulfillmentStatus { get; private set; } = FulfillmentStatus.NotFulfilled;
+    public DateTimeOffset? FulfilledAt { get; private set; }
+    public DateTimeOffset? CancelledAt { get; private set; }
 
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
@@ -43,5 +46,17 @@ public class Order : BaseEntity, IAggregateRoot
             total += item.UnitPrice * item.Units;
         }
         return total;
+    }
+
+    public void MarkFulfilled(DateTimeOffset fulfilledAt)
+    {
+        FulfillmentStatus = FulfillmentStatus.Fulfilled;
+        FulfilledAt = fulfilledAt;
+    }
+
+    public void MarkCancelled(DateTimeOffset cancelledAt)
+    {
+        FulfillmentStatus = FulfillmentStatus.Cancelled;
+        CancelledAt = cancelledAt;
     }
 }

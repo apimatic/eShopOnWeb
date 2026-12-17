@@ -6,12 +6,14 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
+using Microsoft.eShopWeb.ApplicationCore.Configuration;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -32,6 +34,42 @@ builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+var envClientId = Environment.GetEnvironmentVariable("PAYPAL_CLIENT_ID");
+if (!string.IsNullOrWhiteSpace(envClientId))
+{
+    builder.Configuration["PayPal:ClientId"] = envClientId;
+}
+var envClientSecret = Environment.GetEnvironmentVariable("PAYPAL_CLIENT_SECRET");
+if (!string.IsNullOrWhiteSpace(envClientSecret))
+{
+    builder.Configuration["PayPal:ClientSecret"] = envClientSecret;
+}
+var envEnvironment = Environment.GetEnvironmentVariable("PAYPAL_ENVIRONMENT");
+if (!string.IsNullOrWhiteSpace(envEnvironment))
+{
+    builder.Configuration["PayPal:Environment"] = envEnvironment;
+}
+var envCurrency = Environment.GetEnvironmentVariable("PAYPAL_CURRENCY");
+if (!string.IsNullOrWhiteSpace(envCurrency))
+{
+    builder.Configuration["PayPal:Currency"] = envCurrency;
+}
+var envBaseUrl = Environment.GetEnvironmentVariable("PAYPAL_BASE_URL");
+if (!string.IsNullOrWhiteSpace(envBaseUrl))
+{
+    builder.Configuration["PayPal:BaseUrl"] = envBaseUrl;
+}
+
+var payPalOptions = new PayPalOptions();
+builder.Configuration.GetSection("PayPal").Bind(payPalOptions);
+builder.Services.AddSingleton(payPalOptions);
+builder.Services.AddHttpClient<IPayPalClient, PayPalClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(100);
+});
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddHttpContextAccessor();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
