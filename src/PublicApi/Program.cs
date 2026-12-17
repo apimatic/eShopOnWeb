@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -25,7 +26,10 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+AddMaxioEnvironmentConfiguration(builder.Configuration);
+
 builder.Services.AddEndpoints();
+builder.Services.AddMaxioBilling(builder.Configuration);
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -177,5 +181,27 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void AddMaxioEnvironmentConfiguration(ConfigurationManager configuration)
+{
+    var values = new Dictionary<string, string?>();
+
+    AddIfPresent(values, "Maxio:ApiKey", Environment.GetEnvironmentVariable("MAXIO_API_KEY"));
+    AddIfPresent(values, "Maxio:Subdomain", Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN"));
+    AddIfPresent(values, "Maxio:ProductFamilyHandle", Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY"));
+
+    if (values.Count > 0)
+    {
+        configuration.AddInMemoryCollection(values);
+    }
+}
+
+static void AddIfPresent(IDictionary<string, string?> values, string key, string? value)
+{
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        values[key] = value;
+    }
+}
 
 public partial class Program { }
