@@ -1,7 +1,12 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -9,9 +14,11 @@ using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.ApplicationCore.Subscription;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.PublicApi.Billing;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -30,6 +37,65 @@ builder.Services.AddEndpoints();
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
+
+ApplyMaxioEnvironmentFallback(builder.Configuration);
+var maxioOptions = builder.Configuration.GetSection(MaxioOptions.SectionName).Get<MaxioOptions>() ?? new MaxioOptions();
+var maxioValidationErrors = maxioOptions.Validate();
+if (maxioValidationErrors.Count > 0)
+{
+    throw new InvalidOperationException(string.Join(" ", maxioValidationErrors));
+}
+
+builder.Services.AddSingleton(maxioOptions);
+builder.Services.AddOptions<MaxioOptions>()
+    .Bind(builder.Configuration.GetSection(MaxioOptions.SectionName))
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey), "Maxio:ApiKey is not configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ProductFamilyHandle), "Maxio:ProductFamilyHandle is not configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Subdomain) || !string.IsNullOrWhiteSpace(o.BaseUrl),
+        "Maxio:Subdomain is not configured and Maxio:BaseUrl is not set.")
+    .Validate(o => IsValidBaseUrl(o.BaseUrl), "Maxio:BaseUrl must be an absolute http or https URI.")
+    .ValidateOnStart();
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.Environment = ServerEnvironment.Us;
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioOptions.ApiKey!,
+        Password = "x"
+    };
+
+    if (!string.IsNullOrWhiteSpace(maxioOptions.BaseUrl))
+    {
+        options.Server.Production.Us.BaseUrl = maxioOptions.BaseUrl;
+    }
+    else
+    {
+        options.Server.Production.Us.Site = maxioOptions.Subdomain!;
+    }
+
+    options.Timeout = TimeSpan.FromSeconds(10);
+    options.Retry = new RetryOptions
+    {
+        MaxRetries = 2,
+        Delay = TimeSpan.FromMilliseconds(500),
+        BackoffFactor = 2,
+        MaxJitter = TimeSpan.FromMilliseconds(200)
+    };
+    options.Logging = new LoggingOptions
+    {
+        LogRequestHeaders = false,
+        LogResponseHeaders = false,
+        LogRequestBody = false
+    };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ISubscriptionBillingService, MaxioSubscriptionBillingService>();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
@@ -177,5 +243,37 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void ApplyMaxioEnvironmentFallback(IConfiguration configuration)
+{
+    Apply("Maxio:ApiKey", "MAXIO_API_KEY");
+    Apply("Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN");
+    Apply("Maxio:ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY");
+
+    void Apply(string configurationKey, string environmentVariable)
+    {
+        if (!string.IsNullOrWhiteSpace(configuration[configurationKey]))
+        {
+            return;
+        }
+
+        var value = Environment.GetEnvironmentVariable(environmentVariable);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            configuration[configurationKey] = value;
+        }
+    }
+}
+
+static bool IsValidBaseUrl(string? baseUrl)
+{
+    if (string.IsNullOrWhiteSpace(baseUrl))
+    {
+        return true;
+    }
+
+    return Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) &&
+           (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+}
 
 public partial class Program { }
