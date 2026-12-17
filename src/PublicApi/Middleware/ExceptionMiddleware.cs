@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.ApplicationCore.Payments;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -24,7 +25,7 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -32,23 +33,52 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        int statusCode;
+        string message;
+
+        switch (exception)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
+            case DuplicateException duplicationException:
+                statusCode = (int)HttpStatusCode.Conflict;
+                message = duplicationException.Message;
+                break;
+            case PaymentValidationException validationException:
+                statusCode = (int)HttpStatusCode.BadRequest;
+                message = validationException.Message;
+                break;
+            case PaymentNotFoundException notFoundException:
+                statusCode = (int)HttpStatusCode.NotFound;
+                message = notFoundException.Message;
+                break;
+            case PaymentConflictException conflictException:
+                statusCode = (int)HttpStatusCode.Conflict;
+                message = conflictException.Message;
+                break;
+            case PaymentChallengeRequiredException challengeException:
+                statusCode = (int)HttpStatusCode.UnprocessableEntity;
+                message = challengeException.Message;
+                break;
+            case PaymentProviderException providerException:
+                statusCode = providerException.StatusCode is >= 400 and <= 599
+                    ? providerException.StatusCode
+                    : (int)HttpStatusCode.UnprocessableEntity;
+                message = providerException.Message;
+                break;
+            case PaymentConfigurationException configurationException:
+                statusCode = (int)HttpStatusCode.InternalServerError;
+                message = configurationException.Message;
+                break;
+            default:
+                statusCode = (int)HttpStatusCode.InternalServerError;
+                message = exception.Message;
+                break;
         }
-        else
+
+        context.Response.StatusCode = statusCode;
+        await context.Response.WriteAsync(new ErrorDetails
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+            StatusCode = statusCode,
+            Message = message
+        }.ToString());
     }
 }
