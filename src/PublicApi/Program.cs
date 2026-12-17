@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +85,33 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+
+var paypalEnvironmentOverrides = new Dictionary<string, string?>();
+var paypalEnvMappings = new Dictionary<string, string>
+{
+    ["PAYPAL_CLIENT_ID"] = "PayPal:ClientId",
+    ["PAYPAL_CLIENT_SECRET"] = "PayPal:ClientSecret",
+    ["PAYPAL_ENVIRONMENT"] = "PayPal:Environment",
+    ["PAYPAL_CURRENCY"] = "PayPal:Currency"
+};
+foreach (var mapping in paypalEnvMappings)
+{
+    var envValue = Environment.GetEnvironmentVariable(mapping.Key);
+    if (!string.IsNullOrWhiteSpace(envValue))
+    {
+        paypalEnvironmentOverrides[mapping.Value] = envValue;
+    }
+}
+if (paypalEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(paypalEnvironmentOverrides);
+}
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection("PayPal"));
+builder.Services.AddHttpClient("PayPal", client => client.Timeout = TimeSpan.FromSeconds(60));
+builder.Services.AddSingleton<PayPalClient>();
+builder.Services.AddSingleton<KeyedLock>();
+builder.Services.AddScoped<PaymentService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
