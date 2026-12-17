@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -12,6 +13,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -31,7 +33,36 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+static void MapEnvironmentSetting(IConfiguration configuration, string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        configuration[configurationKey] = value;
+    }
+}
+
+MapEnvironmentSetting(builder.Configuration, "PAYPAL_CLIENT_ID", "PayPal:ClientId");
+MapEnvironmentSetting(builder.Configuration, "PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret");
+MapEnvironmentSetting(builder.Configuration, "PAYPAL_ENVIRONMENT", "PayPal:Environment");
+MapEnvironmentSetting(builder.Configuration, "PAYPAL_CURRENCY", "PayPal:Currency");
+if (string.IsNullOrWhiteSpace(builder.Configuration["PayPal:BaseUrl"]))
+{
+    MapEnvironmentSetting(builder.Configuration, "PAYPAL_BASE_URL", "PayPal:BaseUrl");
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+builder.Services.Configure<PayPalOptions>(builder.Configuration.GetSection(PayPalOptions.SectionName));
+builder.Services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+})
+{
+    Timeout = TimeSpan.FromSeconds(30)
+});
+builder.Services.AddSingleton<IPayPalClient, PayPalClient>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
