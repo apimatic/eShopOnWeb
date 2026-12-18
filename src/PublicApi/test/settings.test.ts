@@ -15,5 +15,13 @@ test("settings have defaults", () => {
     PORT: 5099,
     DATABASE_PATH: "data/eshop.db",
     CATALOG_BASE_URL: "",
+    MAXIO_API_KEY: "",
+    MAXIO_SITE_SUBDOMAIN: "",
+    MAXIO_ENVIRONMENT: "",
   });
+});
+
+test("the Maxio environment is read case-insensitively, and an unknown one is refused", () => {
+  assert.equal(loadSettings({ MAXIO_ENVIRONMENT: "eu" }).MAXIO_ENVIRONMENT, "EU");
+  assert.throws(() => loadSettings({ MAXIO_ENVIRONMENT: "moon" }));
 });

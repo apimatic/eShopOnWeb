@@ -17,6 +17,7 @@
   "dependencies": {
     "express": "^5.3.0",
     "jose": "^6.3.1",
+    "maxio-advanced-billing": "file:C:/claude-runs/smokelangrafay-smoke-maxio-plugin-typescript-sonnet55medium-001/marketplace/plugins/maxio/sdk/typescript",
     "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },

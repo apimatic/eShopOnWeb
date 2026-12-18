@@ -14,6 +14,9 @@ importers:
       jose:
         specifier: ^6.3.1
         version: 6.3.1
+      maxio-advanced-billing:
+        specifier: file:C:/claude-runs/smokelangrafay-smoke-maxio-plugin-typescript-sonnet55medium-001/marketplace/plugins/maxio/sdk/typescript
+        version: file:../../../marketplace/plugins/maxio/sdk/typescript
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
@@ -491,6 +494,10 @@ packages:
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
+
+  maxio-advanced-billing@file:../../../marketplace/plugins/maxio/sdk/typescript:
+    resolution: {directory: ../../../marketplace/plugins/maxio/sdk/typescript, type: directory}
+    engines: {node: '>=20.3'}
 
   media-typer@1.1.1:
     resolution: {integrity: sha512-yz3xRaG20c6/BOzvYoDaGtPmGscs7YivItZEEqe6GbwNfHuxu9YNmvnEkMzKldAGY4/80pRcQRZSEnhquk9XuQ==}
@@ -999,6 +1006,10 @@ snapshots:
   jose@6.3.1: {}
 
   math-intrinsics@1.1.0: {}
+
+  maxio-advanced-billing@file:../../../marketplace/plugins/maxio/sdk/typescript:
+    dependencies:
+      zod: 4.6.7
 
   media-typer@1.1.1: {}
 
