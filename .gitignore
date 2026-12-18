@@ -4,10 +4,10 @@ __pycache__/
 .venv/
 .pytest_cache/
 
-# The app's SQLite database (Database:Path)
+# The app's SQLite database (DATABASE_PATH)
 src/PublicApi/data/
 
-# Local secrets belong in the user-secrets store, never in the repository
+# Secrets come from environment variables, never from files in the repository
 .env
 .env.*
 

@@ -4,17 +4,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
-from public_api.configuration import Configuration, load_configuration
 from public_api.data import entities  # noqa: F401  (registers the tables)
 from public_api.data.database import Base, create_database_engine
 from public_api.data.seed import seed_database
 from public_api.endpoints import auth, catalog_brands, catalog_items, catalog_types
 from public_api.errors import add_error_handlers
+from public_api.settings import Settings
 
 
-def create_app(configuration: Configuration | None = None) -> FastAPI:
-    configuration = configuration or load_configuration()
-    engine = create_database_engine(configuration)
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+    engine = create_database_engine(settings)
     session_factory = sessionmaker(engine, expire_on_commit=False)
 
     @asynccontextmanager
@@ -26,7 +26,7 @@ def create_app(configuration: Configuration | None = None) -> FastAPI:
         engine.dispose()
 
     app = FastAPI(title="eShopOnWeb PublicApi", version="v1", lifespan=lifespan)
-    app.state.configuration = configuration
+    app.state.settings = settings
     app.state.session_factory = session_factory
     add_error_handlers(app)
     for endpoints in (auth, catalog_brands, catalog_types, catalog_items):

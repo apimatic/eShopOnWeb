@@ -5,15 +5,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from public_api.app import create_app
-from public_api.configuration import load_configuration
+from public_api.settings import Settings
 
 
 @pytest.fixture
-def environ(tmp_path: Path) -> dict[str, str]:
-    return {"APPDATA": str(tmp_path / "appdata"), "Database__Path": str(tmp_path / "eshop.db")}
-
-
-@pytest.fixture
-def client(environ: dict[str, str]) -> Iterator[TestClient]:
-    with TestClient(create_app(load_configuration(environ))) as test_client:
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    with TestClient(create_app(Settings(database_path=str(tmp_path / "eshop.db")))) as test_client:
         yield test_client

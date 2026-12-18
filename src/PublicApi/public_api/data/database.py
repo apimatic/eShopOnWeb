@@ -1,4 +1,4 @@
-"""The app's SQLite database, at the `Database:Path` setting (relative paths are under src/PublicApi).
+"""The app's SQLite database, at DATABASE_PATH (a relative path is under src/PublicApi).
 
 Tables are created from the entities at startup. Changing a table that already exists needs a new database:
 delete the file and start the app again.
@@ -13,9 +13,8 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session
 
 from public_api import PROJECT_DIR
-from public_api.configuration import Configuration
+from public_api.settings import Settings
 
-DEFAULT_PATH = "data/eshop.db"
 BUSY_TIMEOUT_SECONDS = 30
 
 
@@ -23,8 +22,8 @@ class Base(DeclarativeBase):
     pass
 
 
-def create_database_engine(configuration: Configuration) -> Engine:
-    path = Path(configuration.get("Database:Path") or DEFAULT_PATH)
+def create_database_engine(settings: Settings) -> Engine:
+    path = Path(settings.database_path)
     if not path.is_absolute():
         path = PROJECT_DIR / path
     path.parent.mkdir(parents=True, exist_ok=True)

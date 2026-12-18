@@ -5,6 +5,7 @@ description = "eShopOnWeb's PublicApi: catalog and sign-in over HTTP, with FastA
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.168",
+  "pydantic-settings>=2.16",
   "pyjwt>=2.15",
   "sqlalchemy>=2.1",
   "uvicorn>=0.58",
@@ -18,9 +19,6 @@ dev = [
 
 [tool.uv]
 package = false
-
-[tool.user-secrets]
-id = "6026f3f4-4963-4dbe-9e90-cb8402714954"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

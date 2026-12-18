@@ -6,11 +6,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from public_api.api_model import ApiModel
-from public_api.configuration import AppConfiguration, Configuration
 from public_api.data.database import DbSession
 from public_api.data.entities import CatalogBrand, CatalogItem, CatalogType
 from public_api.errors import DuplicateError
 from public_api.security import Administrator
+from public_api.settings import AppSettings, Settings
 
 router = APIRouter(prefix="/api/catalog-items", tags=["CatalogItemEndpoints"])
 
@@ -57,7 +57,7 @@ class DeleteCatalogItemResponse(ApiModel):
 @router.get("", summary="List catalog items (paged)")
 def list_catalog_items(
     session: DbSession,
-    configuration: AppConfiguration,
+    settings: AppSettings,
     page_size: Annotated[int, Query(alias="pageSize", ge=0)] = 0,
     page_index: Annotated[int, Query(alias="pageIndex", ge=0)] = 0,
     catalog_brand_id: Annotated[int | None, Query(alias="catalogBrandId")] = None,
@@ -77,13 +77,13 @@ def list_catalog_items(
 
     page_count = ceil(total / page_size) if page_size > 0 else (1 if total else 0)
     return ListPagedCatalogItemResponse(
-        catalog_items=[_to_dto(item, configuration) for item in items], page_count=page_count
+        catalog_items=[_to_dto(item, settings) for item in items], page_count=page_count
     )
 
 
 @router.get("/{catalog_item_id}", summary="Get a catalog item by id")
-def get_catalog_item(catalog_item_id: int, session: DbSession, configuration: AppConfiguration) -> CatalogItemResponse:
-    return CatalogItemResponse(catalog_item=_to_dto(_find(session, catalog_item_id), configuration))
+def get_catalog_item(catalog_item_id: int, session: DbSession, settings: AppSettings) -> CatalogItemResponse:
+    return CatalogItemResponse(catalog_item=_to_dto(_find(session, catalog_item_id), settings))
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Creates a new catalog item")
@@ -91,7 +91,7 @@ def create_catalog_item(
     request: CreateCatalogItemRequest,
     response: Response,
     session: DbSession,
-    configuration: AppConfiguration,
+    settings: AppSettings,
     _admin: Administrator,
 ) -> CatalogItemResponse:
     if session.scalar(select(CatalogItem.id).where(CatalogItem.name == request.name)) is not None:
@@ -109,12 +109,12 @@ def create_catalog_item(
     session.add(item)
     session.commit()
     response.headers["Location"] = f"api/catalog-items/{item.id}"
-    return CatalogItemResponse(catalog_item=_to_dto(item, configuration))
+    return CatalogItemResponse(catalog_item=_to_dto(item, settings))
 
 
 @router.put("", summary="Updates a catalog item")
 def update_catalog_item(
-    request: UpdateCatalogItemRequest, session: DbSession, configuration: AppConfiguration, _admin: Administrator
+    request: UpdateCatalogItemRequest, session: DbSession, settings: AppSettings, _admin: Administrator
 ) -> CatalogItemResponse:
     item = _find(session, request.id)
     _require_brand_and_type(session, request.catalog_brand_id, request.catalog_type_id)
@@ -124,7 +124,7 @@ def update_catalog_item(
     item.catalog_brand_id = request.catalog_brand_id
     item.catalog_type_id = request.catalog_type_id
     session.commit()
-    return CatalogItemResponse(catalog_item=_to_dto(item, configuration))
+    return CatalogItemResponse(catalog_item=_to_dto(item, settings))
 
 
 @router.delete("/{catalog_item_id}", summary="Deletes a catalog item")
@@ -148,10 +148,10 @@ def _require_brand_and_type(session: Session, brand_id: int, type_id: int) -> No
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Catalog type {type_id} does not exist.")
 
 
-def _to_dto(item: CatalogItem, configuration: Configuration) -> CatalogItemDto:
+def _to_dto(item: CatalogItem, settings: Settings) -> CatalogItemDto:
     picture_uri = item.picture_uri
     if picture_uri:
-        picture_uri = picture_uri.replace(PICTURE_BASE_URL_PLACEHOLDER, configuration.get("CatalogBaseUrl") or "")
+        picture_uri = picture_uri.replace(PICTURE_BASE_URL_PLACEHOLDER, settings.catalog_base_url)
     return CatalogItemDto(
         id=item.id,
         name=item.name,

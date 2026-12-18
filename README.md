@@ -39,13 +39,14 @@ uv run pytest                  # the tests
 
 ## Settings
 
-Keys work as in ASP.NET Core, `Section:Key` with case ignored; endpoints read them through
-`configuration: AppConfiguration`. A later source wins:
+Settings are environment variables. Each is a field of `Settings` in `public_api/settings.py`, read
+with pydantic-settings under its own name, ignoring case; endpoints take `settings: AppSettings`.
 
-1. `src/PublicApi/appsettings.json`
-2. User secrets, kept outside the repository:
-   `uv run python -m public_api.user_secrets set Section:Key --from-env <VARIABLE>`
-3. Environment variables, spelling `:` as `__`: `Section__Key`
+| Variable | Default |
+|---|---|
+| `HOST`, `PORT` | `127.0.0.1`, `5099` |
+| `DATABASE_PATH` | `data/eshop.db`, under `src/PublicApi` |
+| `CATALOG_BASE_URL` | empty |
 
-The database is the SQLite file at `Database:Path`, `src/PublicApi/data/eshop.db` by default. Startup
-creates the tables and seeds the demo data; after changing a table that already exists, delete the file.
+The database is a SQLite file. Startup creates the tables and seeds the demo data; after changing a
+table that already exists, delete the file.
