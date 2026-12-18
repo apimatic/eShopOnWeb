@@ -52,7 +52,8 @@ as `Authorization: Bearer <token>`. The demo accounts are seeded at startup:
 Keys work as in ASP.NET Core: `Section:Key`, case ignored, a later source winning.
 
 1. `src/PublicApi/appsettings.json`
-2. User secrets, kept outside the repository: `uv run python -m public_api.user_secrets set Section:Key <value>`
+2. User secrets, kept outside the repository:
+   `uv run python -m public_api.user_secrets set Section:Key --from-env <VARIABLE>`
 3. Environment variables, spelling `:` as `__`: `Section__Key`
 
 An endpoint reads them through `configuration: AppConfiguration`, as `configuration.get("Section:Key")`.

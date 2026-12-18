@@ -1,7 +1,8 @@
 """Secrets for local development, kept where `dotnet user-secrets` keeps them: in a JSON file under the user's
 profile, outside the repository, named by `[tool.user-secrets] id` in pyproject.toml.
 
-    uv run python -m public_api.user_secrets set Maxio:ApiKey <value>
+    uv run python -m public_api.user_secrets set Maxio:ApiKey --from-env MAXIO_API_KEY
+    uv run python -m public_api.user_secrets set Maxio:Subdomain <value>
     uv run python -m public_api.user_secrets list
     uv run python -m public_api.user_secrets remove Maxio:ApiKey
     uv run python -m public_api.user_secrets clear
@@ -46,9 +47,11 @@ def _user_secrets_id(project_dir: Path) -> str:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m public_api.user_secrets", description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    set_command = commands.add_parser("set", help="set a secret")
+    set_command = commands.add_parser("set", help="set a secret, to a value or to an environment variable's value")
     set_command.add_argument("key")
-    set_command.add_argument("value")
+    source = set_command.add_mutually_exclusive_group(required=True)
+    source.add_argument("value", nargs="?")
+    source.add_argument("--from-env", metavar="VARIABLE", help="take the value from this environment variable")
     commands.add_parser("list", help="list the secrets' keys; values are not printed")
     remove_command = commands.add_parser("remove", help="remove a secret")
     remove_command.add_argument("key")
@@ -61,7 +64,12 @@ def main(argv: list[str] | None = None) -> None:
             print(f"{key} = ******")
         return
     if args.command == "set":
-        secrets[args.key] = args.value
+        value = args.value
+        if args.from_env:
+            value = os.environ.get(args.from_env)
+            if not value:
+                parser.error(f"the environment variable {args.from_env} is not set")
+        secrets[args.key] = value
     elif args.command == "remove":
         secrets.pop(args.key, None)
     else:
