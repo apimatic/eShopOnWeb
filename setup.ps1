@@ -37,8 +37,7 @@ function Update-SessionPath {
 
 # Judged by exit code alone: Windows PowerShell 5.1 turns a tool's progress output on stderr
 # into a terminating error when this script's output is captured.
-function Invoke-Native([string]$Description, [scriptblock]$Command) {
-    Write-Step $Description
+function Invoke-Logged([scriptblock]$Command) {
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -47,12 +46,25 @@ function Invoke-Native([string]$Description, [scriptblock]$Command) {
     finally {
         $ErrorActionPreference = $saved
     }
-    if ($LASTEXITCODE -ne 0) {
-        throw "$Description failed (exit code $LASTEXITCODE)."
+    return $LASTEXITCODE
+}
+
+function Invoke-Native([string]$Description, [scriptblock]$Command) {
+    Write-Step $Description
+    $code = Invoke-Logged $Command
+    if ($code -ne 0) {
+        throw "$Description failed (exit code $code)."
     }
 }
 
+# winget's exit code when the package is installed already (APPINSTALLER_CLI_ERROR_PACKAGE_ALREADY_INSTALLED).
+$WingetAlreadyInstalled = -1978335135
+
 function Install-Tool([string]$Command, [string]$WingetId) {
+    # A tool installed after this terminal opened is on the saved PATH only.
+    if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) {
+        Update-SessionPath
+    }
     if (Get-Command $Command -ErrorAction SilentlyContinue) {
         Write-Step "$Command is installed"
         return
@@ -60,13 +72,22 @@ function Install-Tool([string]$Command, [string]$WingetId) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         throw "winget is missing. Install 'App Installer' from the Microsoft Store, then run setup again."
     }
-    Invoke-Native "Installing $WingetId with winget" {
-        winget install --id $WingetId --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+    Write-Step "Installing $WingetId with winget"
+    # --no-upgrade: a copy that is installed but not on PATH is left as it is.
+    $code = Invoke-Logged {
+        winget install --id $WingetId --exact --source winget --no-upgrade --accept-package-agreements --accept-source-agreements --disable-interactivity
     }
     Update-SessionPath
-    if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) {
-        throw "$Command was installed but this terminal cannot find it. Open a new terminal and run setup again."
+    if (Get-Command $Command -ErrorAction SilentlyContinue) {
+        return
     }
+    if ($code -eq $WingetAlreadyInstalled) {
+        throw "$WingetId is installed, but $Command is not on PATH. Open a new terminal and run setup again."
+    }
+    if ($code -ne 0) {
+        throw "Installing $WingetId with winget failed (exit code $code)."
+    }
+    throw "$Command was installed but this terminal cannot find it. Open a new terminal and run setup again."
 }
 
 function Assert-NodeVersion {
