@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
@@ -39,6 +39,16 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is Microsoft.eShopWeb.PublicApi.BillingEndpoints.BillingException billing)
+        {
+            // The app cannot carry out the request: a 4xx/5xx status with a caller-safe reason.
+            context.Response.StatusCode = billing.Status;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billing.Message
             }.ToString());
         }
         else
