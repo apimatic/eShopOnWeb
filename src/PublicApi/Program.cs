@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -84,6 +85,32 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var maxioEnvironmentOverrides = new Dictionary<string, string?>();
+void MapMaxioEnvironmentVariable(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioEnvironmentOverrides[configurationKey] = value;
+    }
+}
+
+MapMaxioEnvironmentVariable("MAXIO_API_KEY", "Maxio:ApiKey");
+MapMaxioEnvironmentVariable("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain");
+MapMaxioEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle");
+MapMaxioEnvironmentVariable("MAXIO_BASE_URL", "Maxio:BaseUrl");
+if (maxioEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentOverrides);
+}
+
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<MaxioApiClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddScoped<IMaxioBillingService, MaxioBillingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
