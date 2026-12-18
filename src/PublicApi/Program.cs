@@ -6,9 +6,11 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
+using Microsoft.eShopWeb.ApplicationCore.Billing;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Billing;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
@@ -18,6 +20,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -31,7 +34,38 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+var maxioEnvironmentFallbacks = new Dictionary<string, string?>();
+void AddMaxioEnvironmentFallback(string configurationKey, string environmentVariableName)
+{
+    if (!string.IsNullOrWhiteSpace(builder.Configuration[configurationKey]))
+    {
+        return;
+    }
+
+    var value = Environment.GetEnvironmentVariable(environmentVariableName);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioEnvironmentFallbacks[configurationKey] = value;
+    }
+}
+
+AddMaxioEnvironmentFallback("Maxio:ApiKey", "MAXIO_API_KEY");
+AddMaxioEnvironmentFallback("Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN");
+AddMaxioEnvironmentFallback("Maxio:ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY");
+AddMaxioEnvironmentFallback("Maxio:BaseUrl", "MAXIO_BASE_URL");
+if (maxioEnvironmentFallbacks.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentFallbacks);
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+var maxioSection = builder.Configuration.GetSection(MaxioOptions.SectionName);
+builder.Services.Configure<MaxioOptions>(maxioSection);
+builder.Services.AddSingleton(serviceProvider => serviceProvider.GetRequiredService<IOptions<MaxioOptions>>().Value);
+builder.Services.AddSingleton<SubscriptionConcurrencyGate>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+builder.Services.AddHttpClient<IMaxioBillingClient, MaxioBillingClient>();
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()

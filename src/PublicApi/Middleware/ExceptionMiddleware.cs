@@ -41,6 +41,44 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is MaxioApiException maxioException)
+        {
+            var statusCode = maxioException.StatusCode switch
+            {
+                404 => (int)HttpStatusCode.NotFound,
+                409 => (int)HttpStatusCode.Conflict,
+                422 => (int)HttpStatusCode.UnprocessableEntity,
+                429 => (int)HttpStatusCode.ServiceUnavailable,
+                >= 400 and < 500 => (int)HttpStatusCode.BadRequest,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+
+            context.Response.StatusCode = statusCode;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                statusCode,
+                message = "The billing provider rejected the request.",
+                errors = maxioException.Errors
+            });
+        }
+        else if (exception is BillingRequestException billingRequestException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                statusCode = context.Response.StatusCode,
+                message = billingRequestException.Message
+            });
+        }
+        else if (exception is UnauthorizedAccessException unauthorizedAccessException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                statusCode = context.Response.StatusCode,
+                message = unauthorizedAccessException.Message
+            });
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
