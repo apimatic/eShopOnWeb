@@ -3,8 +3,8 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createApp } from "../src/app.js";
-import { loadConfiguration } from "../src/configuration.js";
 import { DEFAULT_PASSWORD } from "../src/security.js";
+import { loadSettings } from "../src/settings.js";
 
 export const SHOPPER = "demouser@microsoft.com";
 export const ADMIN = "admin@microsoft.com";
@@ -14,14 +14,9 @@ export interface TestServer {
   close(): Promise<void>;
 }
 
-export function testEnvironment(): NodeJS.ProcessEnv & { root: string } {
-  const root = mkdtempSync(path.join(os.tmpdir(), "eshop-test-"));
-  return { root, APPDATA: path.join(root, "appdata"), Database__Path: path.join(root, "eshop.db") };
-}
-
 export async function startTestServer(): Promise<TestServer> {
-  const env = testEnvironment();
-  const { app, context } = createApp(loadConfiguration(env));
+  const root = mkdtempSync(path.join(os.tmpdir(), "eshop-test-"));
+  const { app, context } = createApp(loadSettings({ DATABASE_PATH: path.join(root, "eshop.db") }));
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
   const { port } = server.address() as AddressInfo;
@@ -31,7 +26,7 @@ export async function startTestServer(): Promise<TestServer> {
       new Promise((resolve) =>
         server.close(() => {
           context.db.close();
-          rmSync(env.root, { recursive: true, force: true });
+          rmSync(root, { recursive: true, force: true });
           resolve();
         }),
       ),

@@ -2,10 +2,10 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppContext } from "../app.js";
 import { bind } from "../binding.js";
-import type { Configuration } from "../configuration.js";
 import type { CatalogItem, CatalogRepository } from "../data/catalog-repository.js";
 import { ApiError, DuplicateError } from "../errors.js";
 import { ADMINISTRATORS, requireRole } from "../security.js";
+import type { Settings } from "../settings.js";
 
 const PICTURE_BASE_URL_PLACEHOLDER = "http://catalogbaseurltobereplaced";
 const DEFAULT_PICTURE_URI = "images\\products\\eCatalog-item-default.png";
@@ -30,9 +30,9 @@ const UpdateCatalogItemRequest = CreateCatalogItemRequest.extend({ id: z.number(
 
 const CatalogItemId = z.object({ catalogItemId: z.coerce.number().int() });
 
-export function catalogItemEndpoints({ catalog, configuration }: AppContext): Router {
+export function catalogItemEndpoints({ catalog, settings }: AppContext): Router {
   const router = Router();
-  const toDto = (item: CatalogItem) => withPictureBaseUrl(item, configuration);
+  const toDto = (item: CatalogItem) => withPictureBaseUrl(item, settings);
 
   router.get("/api/catalog-items", (req, res) => {
     const { pageSize, pageIndex, ...filter } = bind(ListPagedCatalogItemRequest, req.query);
@@ -86,7 +86,7 @@ function requireBrandAndType(catalog: CatalogRepository, brandId: number, typeId
   if (!catalog.getType(typeId)) throw new ApiError(400, `Catalog type ${typeId} does not exist.`);
 }
 
-function withPictureBaseUrl(item: CatalogItem, configuration: Configuration): CatalogItem {
-  const pictureUri = item.pictureUri?.replace(PICTURE_BASE_URL_PLACEHOLDER, configuration.get("CatalogBaseUrl") ?? "");
+function withPictureBaseUrl(item: CatalogItem, settings: Settings): CatalogItem {
+  const pictureUri = item.pictureUri?.replace(PICTURE_BASE_URL_PLACEHOLDER, settings.CATALOG_BASE_URL);
   return { ...item, pictureUri: pictureUri ?? null };
 }

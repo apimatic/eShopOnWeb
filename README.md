@@ -41,12 +41,14 @@ pnpm test     # the tests
 
 ## Settings
 
-Keys work as in ASP.NET Core, `Section:Key` with case ignored; code reads them from the `AppContext`'s
-`configuration`. A later source wins:
+Settings are environment variables, each read under its own name by the zod schema in
+`src/settings.ts`; code reads them from the `AppContext`'s `settings`.
 
-1. `src/PublicApi/appsettings.json`
-2. User secrets, kept outside the repository: `pnpm user-secrets set Section:Key --from-env <VARIABLE>`
-3. Environment variables, spelling `:` as `__`: `Section__Key`
+| Variable | Default |
+|---|---|
+| `HOST`, `PORT` | `127.0.0.1`, `5099` |
+| `DATABASE_PATH` | `data/eshop.db`, under `src/PublicApi` |
+| `CATALOG_BASE_URL` | empty |
 
-The database is the SQLite file at `Database:Path`, `src/PublicApi/data/eshop.db` by default. Startup
-runs `schema.sql` and seeds the demo data; after changing a table that already exists, delete the file.
+The database is a SQLite file. Startup runs `schema.sql` and seeds the demo data; after changing a
+table that already exists, delete the file.
