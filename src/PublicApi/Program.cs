@@ -6,9 +6,11 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
+using Microsoft.eShopWeb.ApplicationCore.Billing;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Billing;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
@@ -32,6 +34,23 @@ builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+
+if (string.IsNullOrWhiteSpace(builder.Configuration["Maxio:ApiKey"]))
+{
+    var value = Environment.GetEnvironmentVariable("MAXIO_API_KEY");
+    if (!string.IsNullOrWhiteSpace(value)) builder.Configuration["Maxio:ApiKey"] = value;
+}
+if (string.IsNullOrWhiteSpace(builder.Configuration["Maxio:Subdomain"]))
+{
+    var value = Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN");
+    if (!string.IsNullOrWhiteSpace(value)) builder.Configuration["Maxio:Subdomain"] = value;
+}
+if (string.IsNullOrWhiteSpace(builder.Configuration["Maxio:ProductFamilyHandle"]))
+{
+    var value = Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY");
+    if (!string.IsNullOrWhiteSpace(value)) builder.Configuration["Maxio:ProductFamilyHandle"] = value;
+}
+builder.Services.AddMaxioBilling(builder.Configuration);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
