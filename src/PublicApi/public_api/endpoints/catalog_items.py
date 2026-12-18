@@ -15,7 +15,7 @@ from public_api.settings import AppSettings, Settings
 router = APIRouter(prefix="/api/catalog-items", tags=["CatalogItemEndpoints"])
 
 PICTURE_BASE_URL_PLACEHOLDER = "http://catalogbaseurltobereplaced"
-DEFAULT_PICTURE_URI = "images\\products\\eCatalog-item-default.png"
+DEFAULT_PICTURE_URI = "images\\products\\eCatalog-item-default.png?0"
 
 
 class CatalogItemDto(ApiModel):
@@ -137,7 +137,7 @@ def delete_catalog_item(catalog_item_id: int, session: DbSession, _admin: Admini
 def _find(session: Session, catalog_item_id: int) -> CatalogItem:
     item = session.get(CatalogItem, catalog_item_id)
     if item is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Catalog item {catalog_item_id} does not exist.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
     return item
 
 

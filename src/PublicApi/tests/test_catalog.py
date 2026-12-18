@@ -35,17 +35,25 @@ def test_an_administrator_creates_updates_and_deletes_an_item(client: TestClient
     assert client.get(f"/api/catalog-items/{item_id}").status_code == 404
 
 
+
+def test_query_names_match_ignoring_case(client: TestClient) -> None:
+    page = client.get("/api/catalog-items?PageSize=3&PAGEINDEX=1").json()
+
+    assert [item["id"] for item in page["catalogItems"]] == [4, 5, 6]
+
+
 def test_a_duplicate_name_is_a_conflict(client: TestClient) -> None:
     existing = {"catalogBrandId": 2, "catalogTypeId": 2, "name": "Roslyn Red T-Shirt", "description": "x", "price": 1}
 
     response = client.post("/api/catalog-items", json=existing, headers=sign_in(client, ADMIN))
 
     assert response.status_code == 409
-    assert response.json() == {"statusCode": 409, "message": "A catalogItem with name Roslyn Red T-Shirt already exists"}
+    assert response.json() == {"StatusCode": 409, "Message": "A catalogItem with name Roslyn Red T-Shirt already exists"}
 
 
-def test_an_invalid_body_is_a_bad_request_with_a_reason(client: TestClient) -> None:
+def test_an_invalid_body_is_a_bad_request_with_problem_details(client: TestClient) -> None:
     response = client.post("/api/catalog-items", json={"name": "No price"}, headers=sign_in(client, ADMIN))
 
     assert response.status_code == 400
-    assert "price" in response.json()["message"]
+    assert response.headers["Content-Type"] == "application/problem+json; charset=utf-8"
+    assert response.json()["errors"]["Price"] == ["The Price field is required."]

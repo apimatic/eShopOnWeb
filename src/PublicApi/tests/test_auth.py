@@ -1,3 +1,4 @@
+import jwt
 from fastapi.testclient import TestClient
 
 from tests.support import ADMIN, SHOPPER, sign_in
@@ -26,7 +27,8 @@ def test_staff_routes_refuse_a_caller_without_a_token(client: TestClient) -> Non
     response = client.post("/api/catalog-items", json=NEW_ITEM)
 
     assert response.status_code == 401
-    assert response.json()["message"]
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert response.content == b""
 
 
 def test_staff_routes_refuse_a_shopper(client: TestClient) -> None:
@@ -39,3 +41,15 @@ def test_staff_routes_accept_an_administrator(client: TestClient) -> None:
     response = client.post("/api/catalog-items", json=NEW_ITEM, headers=sign_in(client, ADMIN))
 
     assert response.status_code == 201
+
+
+def test_the_token_carries_the_csharp_claims(client: TestClient) -> None:
+    def claims(user_name: str) -> dict:
+        token = sign_in(client, user_name)["Authorization"].removeprefix("Bearer ")
+        return jwt.decode(token, options={"verify_signature": False})
+
+    admin, shopper = claims(ADMIN), claims(SHOPPER)
+
+    assert (admin["unique_name"], admin["role"]) == (ADMIN, "Administrators")
+    assert shopper["unique_name"] == SHOPPER and "role" not in shopper
+    assert admin["exp"] - admin["nbf"] == 7 * 24 * 3600

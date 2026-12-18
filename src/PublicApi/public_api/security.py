@@ -43,8 +43,13 @@ def _derive(password: str, salt: bytes, iterations: int) -> bytes:
 
 
 def create_token(user_name: str, roles: Iterable[str]) -> str:
+    """The claims the C# app's token carries: `unique_name`, and `role` once per role (a string for one)."""
     now = datetime.now(UTC)
-    claims = {"sub": user_name, "role": sorted(roles), "iat": now, "exp": now + TOKEN_LIFETIME}
+    claims: dict[str, object] = {"unique_name": user_name}
+    role_names = sorted(roles)
+    if role_names:
+        claims["role"] = role_names[0] if len(role_names) == 1 else role_names
+    claims |= {"nbf": now, "exp": now + TOKEN_LIFETIME, "iat": now}
     return jwt.encode(claims, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
 
@@ -64,14 +69,23 @@ def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> CurrentUser:
     if credentials is None:
-        raise _unauthorized("Sign in first, and send the token from POST /api/authenticate as a Bearer token.")
+        raise _unauthorized("Bearer")
+    token = credentials.credentials
     try:
-        claims = jwt.decode(
-            credentials.credentials, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM], options={"require": ["sub", "exp"]}
-        )
+        claims = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM], options={"require": ["exp"]})
+    except jwt.ExpiredSignatureError:
+        expired = datetime.fromtimestamp(jwt.decode(token, options={"verify_signature": False})["exp"], UTC)
+        raise _unauthorized(
+            f"Bearer error=\"invalid_token\", error_description=\"The token expired at '{expired:%m/%d/%Y %H:%M:%S}'\""
+        ) from None
+    except jwt.InvalidSignatureError:
+        raise _unauthorized('Bearer error="invalid_token", error_description="The signature key was not found"') from None
     except jwt.InvalidTokenError:
-        raise _unauthorized("The bearer token is not valid, or it has expired.") from None
-    return CurrentUser(user_name=claims["sub"], roles=frozenset(claims.get("role", [])))
+        raise _unauthorized('Bearer error="invalid_token"') from None
+    if not isinstance(claims.get("unique_name"), str):
+        raise _unauthorized('Bearer error="invalid_token"')
+    roles = claims.get("role", [])
+    return CurrentUser(user_name=claims["unique_name"], roles=frozenset([roles] if isinstance(roles, str) else roles))
 
 
 AuthenticatedUser = Annotated[CurrentUser, Depends(get_current_user)]
@@ -80,7 +94,7 @@ AuthenticatedUser = Annotated[CurrentUser, Depends(get_current_user)]
 def require_role(role: str) -> Callable[[CurrentUser], CurrentUser]:
     def dependency(user: AuthenticatedUser) -> CurrentUser:
         if not user.is_in_role(role):
-            raise HTTPException(status.HTTP_403_FORBIDDEN, f"This needs the {role} role.")
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
         return user
 
     return dependency
@@ -89,8 +103,8 @@ def require_role(role: str) -> Callable[[CurrentUser], CurrentUser]:
 Administrator = Annotated[CurrentUser, Depends(require_role(ADMINISTRATORS))]
 
 
-def _unauthorized(message: str) -> HTTPException:
-    return HTTPException(status.HTTP_401_UNAUTHORIZED, message, headers={"WWW-Authenticate": "Bearer"})
+def _unauthorized(challenge: str) -> HTTPException:
+    return HTTPException(status.HTTP_401_UNAUTHORIZED, headers={"WWW-Authenticate": challenge})
 
 
 def _encode(raw: bytes) -> str:

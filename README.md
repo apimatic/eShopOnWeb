@@ -33,8 +33,8 @@ uv run pytest                  # the tests
 - One module per feature in `public_api/endpoints/`, with its `APIRouter`, included in `public_api/app.py`.
 - Bodies subclass `ApiModel`: camelCase JSON out, names matched ignoring case in.
 - `user: AuthenticatedUser` needs a signed-in caller, `user.user_name`; `admin: Administrator` needs `Administrators`.
-- A request the app cannot carry out raises `HTTPException(<4xx>, "<reason>")`; every error answers
-  `{"statusCode": ..., "message": "..."}`.
+- A request the app cannot carry out raises `HTTPException(<4xx>, "<reason>")`, answered as
+  `{"detail": "<reason>"}`; other errors answer as the C# app's do (`public_api/errors.py`).
 - Tables are SQLAlchemy entities in `public_api/data/entities.py`; `session: DbSession` gives a session.
 
 ## Settings
