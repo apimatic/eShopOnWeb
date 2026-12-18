@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -29,6 +30,39 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+
+var maxioSection = builder.Configuration.GetSection(MaxioSettings.SectionName);
+var maxioOverrides = new Dictionary<string, string?>();
+if (string.IsNullOrWhiteSpace(maxioSection["ApiKey"]))
+{
+    var value = Environment.GetEnvironmentVariable("MAXIO_API_KEY");
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioOverrides["Maxio:ApiKey"] = value;
+    }
+}
+if (string.IsNullOrWhiteSpace(maxioSection["Subdomain"]))
+{
+    var value = Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN");
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioOverrides["Maxio:Subdomain"] = value;
+    }
+}
+if (string.IsNullOrWhiteSpace(maxioSection["ProductFamilyHandle"]))
+{
+    var value = Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY");
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioOverrides["Maxio:ProductFamilyHandle"] = value;
+    }
+}
+if (maxioOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioOverrides);
+}
+
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -44,6 +78,14 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.Configure<MaxioSettings>(builder.Configuration.GetSection(MaxioSettings.SectionName));
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+builder.Services.AddSingleton<ISubscriptionLockProvider, SubscriptionLockProvider>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
