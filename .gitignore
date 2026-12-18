@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# The app's SQLite database (Database:Path)
+src/PublicApi/data/
+
+# Local secrets belong in the user-secrets store, never in the repository
+.env
+.env.*
+
+# Editors and operating systems
+.vs/
+.idea/
+.DS_Store
+Thumbs.db

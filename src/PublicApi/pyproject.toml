@@ -1,0 +1,27 @@
+[project]
+name = "eshop-public-api"
+version = "1.0.0"
+description = "eShopOnWeb's PublicApi: catalog and sign-in over HTTP, with FastAPI"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.168",
+  "pyjwt>=2.15",
+  "sqlalchemy>=2.1",
+  "uvicorn>=0.58",
+]
+
+[dependency-groups]
+dev = [
+  "httpx2>=2.18",
+  "pytest>=9.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.user-secrets]
+id = "6026f3f4-4963-4dbe-9e90-cb8402714954"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
