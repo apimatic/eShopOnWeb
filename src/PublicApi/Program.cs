@@ -24,6 +24,7 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+ApplyMaxioEnvironmentFallbacks(builder.Configuration);
 
 builder.Services.AddEndpoints();
 
@@ -50,6 +51,7 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -177,5 +179,27 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void ApplyMaxioEnvironmentFallbacks(IConfiguration configuration)
+{
+    SetIfMissing(configuration, "Maxio:ApiKey", "MAXIO_API_KEY");
+    SetIfMissing(configuration, "Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN");
+    SetIfMissing(configuration, "Maxio:ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY");
+    SetIfMissing(configuration, "Maxio:BaseUrl", "MAXIO_BASE_URL");
+}
+
+static void SetIfMissing(IConfiguration configuration, string key, string environmentVariable)
+{
+    if (!string.IsNullOrWhiteSpace(configuration[key]))
+    {
+        return;
+    }
+
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        configuration[key] = value;
+    }
+}
 
 public partial class Program { }
