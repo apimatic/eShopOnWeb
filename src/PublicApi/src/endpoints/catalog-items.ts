@@ -1,14 +1,14 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { AppContext } from "../app.js";
-import { bind } from "../binding.js";
+import { bind, bindPath } from "../binding.js";
 import type { CatalogItem, CatalogRepository } from "../data/catalog-repository.js";
 import { ApiError, DuplicateError } from "../errors.js";
 import { ADMINISTRATORS, requireRole } from "../security.js";
 import type { Settings } from "../settings.js";
 
 const PICTURE_BASE_URL_PLACEHOLDER = "http://catalogbaseurltobereplaced";
-const DEFAULT_PICTURE_URI = "images\\products\\eCatalog-item-default.png";
+const DEFAULT_PICTURE_URI = "images\\products\\eCatalog-item-default.png?0";
 
 const ListPagedCatalogItemRequest = z.object({
   pageSize: z.coerce.number().int().min(0).default(0),
@@ -43,7 +43,7 @@ export function catalogItemEndpoints({ catalog, settings }: AppContext): Router 
   });
 
   router.get("/api/catalog-items/:catalogItemId", (req, res) => {
-    const { catalogItemId } = bind(CatalogItemId, req.params);
+    const { catalogItemId } = bindPath(CatalogItemId, req.params);
     res.json({ catalogItem: toDto(find(catalog, catalogItemId)) });
   });
 
@@ -67,7 +67,7 @@ export function catalogItemEndpoints({ catalog, settings }: AppContext): Router 
   });
 
   router.delete("/api/catalog-items/:catalogItemId", requireRole(ADMINISTRATORS), (req, res) => {
-    const { catalogItemId } = bind(CatalogItemId, req.params);
+    const { catalogItemId } = bindPath(CatalogItemId, req.params);
     catalog.deleteItem(find(catalog, catalogItemId).id);
     res.json({ status: "Deleted" });
   });
@@ -77,7 +77,7 @@ export function catalogItemEndpoints({ catalog, settings }: AppContext): Router 
 
 function find(catalog: CatalogRepository, id: number): CatalogItem {
   const item = catalog.getItem(id);
-  if (!item) throw new ApiError(404, `Catalog item ${id} does not exist.`);
+  if (!item) throw new ApiError(404);
   return item;
 }
 

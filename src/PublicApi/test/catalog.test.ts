@@ -54,14 +54,22 @@ test("a duplicate name is a conflict", async () => {
 
   assert.equal(response.status, 409);
   assert.deepEqual(await json(response), {
-    statusCode: 409,
-    message: "A catalogItem with name Roslyn Red T-Shirt already exists",
+    StatusCode: 409,
+    Message: "A catalogItem with name Roslyn Red T-Shirt already exists",
   });
 });
 
-test("an invalid body is a bad request with a reason", async () => {
+test("an invalid body is a bad request with problem details", async () => {
   const response = await post(server.url, "/api/catalog-items", { name: "No price" }, await signIn(server.url, ADMIN));
 
   assert.equal(response.status, 400);
-  assert.match((await json(response)).message, /price/);
+  assert.equal(response.headers.get("content-type"), "application/problem+json; charset=utf-8");
+  assert.deepEqual((await json(response)).errors.Price, ["The Price field is required."]);
+});
+
+test("a known route called with another method is not allowed", async () => {
+  const response = await send("DELETE", server.url, "/api/catalog-brands", undefined);
+
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get("allow"), "GET");
 });

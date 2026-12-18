@@ -6,7 +6,7 @@
  */
 import { pbkdf2Sync, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Request, RequestHandler } from "express";
-import { jwtVerify, SignJWT } from "jose";
+import { decodeJwt, errors, jwtVerify, SignJWT } from "jose";
 import { ApiError } from "./errors.js";
 
 export const ADMINISTRATORS = "Administrators";
@@ -45,12 +45,15 @@ export function verifyPassword(password: string, passwordHash: string): boolean 
   return digest.length === wanted.length && timingSafeEqual(digest, wanted);
 }
 
+/** The claims the C# app's token carries: `unique_name`, and `role` once per role (a string for one). */
 export function createToken(userName: string, roles: string[]): Promise<string> {
-  return new SignJWT({ role: [...roles].sort() })
-    .setProtectedHeader({ alg: JWT_ALGORITHM })
-    .setSubject(userName)
-    .setIssuedAt()
+  const roleNames = [...roles].sort();
+  const role = roleNames.length === 0 ? {} : { role: roleNames.length === 1 ? roleNames[0] : roleNames };
+  return new SignJWT({ unique_name: userName, ...role })
+    .setProtectedHeader({ alg: JWT_ALGORITHM, typ: "JWT" })
+    .setNotBefore("0s")
     .setExpirationTime(TOKEN_LIFETIME)
+    .setIssuedAt()
     .sign(SIGNING_KEY);
 }
 
@@ -62,35 +65,49 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
 export function requireRole(role: string): RequestHandler {
   return async (req, _res, next) => {
     const user = await authenticateRequest(req);
-    if (!user.roles.includes(role)) throw new ApiError(403, `This needs the ${role} role.`);
+    if (!user.roles.includes(role)) throw new ApiError(403);
     next();
   };
 }
 
 export function currentUser(req: Request): CurrentUser {
-  if (!req.user) throw unauthorized("Sign in first, and send the token from POST /api/authenticate as a Bearer token.");
+  if (!req.user) throw unauthorized("Bearer");
   return req.user;
 }
 
 async function authenticateRequest(req: Request): Promise<CurrentUser> {
   const token = /^Bearer\s+(\S+)$/i.exec(req.get("authorization") ?? "")?.[1];
-  if (!token) throw unauthorized("Sign in first, and send the token from POST /api/authenticate as a Bearer token.");
+  if (!token) throw unauthorized("Bearer");
+  let payload;
   try {
-    const { payload } = await jwtVerify(token, SIGNING_KEY, {
-      algorithms: [JWT_ALGORITHM],
-      requiredClaims: ["sub", "exp"],
-    });
-    req.user = { userName: payload.sub!, roles: Array.isArray(payload["role"]) ? payload["role"].map(String) : [] };
-    return req.user;
-  } catch {
-    throw unauthorized("The bearer token is not valid, or it has expired.");
+    ({ payload } = await jwtVerify(token, SIGNING_KEY, { algorithms: [JWT_ALGORITHM], requiredClaims: ["exp"] }));
+  } catch (error) {
+    throw unauthorized(invalidTokenChallenge(error, token));
   }
+  const { unique_name: userName, role } = payload;
+  if (typeof userName !== "string") throw unauthorized('Bearer error="invalid_token"');
+  req.user = { userName, roles: role === undefined ? [] : [role].flat().map(String) };
+  return req.user;
+}
+
+/** The WWW-Authenticate challenge ASP.NET Core's JWT bearer handler sends for these two failures. */
+function invalidTokenChallenge(error: unknown, token: string): string {
+  if (error instanceof errors.JWSSignatureVerificationFailed) {
+    return 'Bearer error="invalid_token", error_description="The signature key was not found"';
+  }
+  if (error instanceof errors.JWTExpired) {
+    const expired = new Date(Number(decodeJwt(token).exp) * 1000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const at = `${pad(expired.getUTCMonth() + 1)}/${pad(expired.getUTCDate())}/${expired.getUTCFullYear()} ${pad(expired.getUTCHours())}:${pad(expired.getUTCMinutes())}:${pad(expired.getUTCSeconds())}`;
+    return `Bearer error="invalid_token", error_description="The token expired at '${at}'"`;
+  }
+  return 'Bearer error="invalid_token"';
 }
 
 function derive(password: string, salt: Buffer, iterations: number): Buffer {
   return pbkdf2Sync(password, salt, iterations, 32, "sha512");
 }
 
-function unauthorized(message: string): ApiError {
-  return new ApiError(401, message, { "WWW-Authenticate": "Bearer" });
+function unauthorized(challenge: string): ApiError {
+  return new ApiError(401, "", { "WWW-Authenticate": challenge });
 }

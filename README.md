@@ -35,8 +35,8 @@ pnpm test     # the tests
 - One module per feature in `src/endpoints/`, returning a `Router` built from the `AppContext`, mounted in `src/app.ts`.
 - `bind(schema, req.body)` parses a body or query with a zod schema, matching names ignoring case.
 - `authenticate` needs a signed-in caller, `currentUser(req).userName`; `requireRole(ADMINISTRATORS)` needs `Administrators`.
-- A request the app cannot carry out throws `new ApiError(<4xx>, "<reason>")`; every error answers
-  `{"statusCode": ..., "message": "..."}`.
+- A request the app cannot carry out throws `new ApiError(<4xx>, "<reason>")`, answered as
+  `{"detail": "<reason>"}`; other errors answer as the C# app's do (`src/errors.ts`).
 - Tables are in `src/data/schema.sql`; the repositories in `src/data/` run the SQL.
 
 ## Settings

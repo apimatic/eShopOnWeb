@@ -32,7 +32,7 @@ export function createApp(settings: Settings = loadSettings()): { app: Express; 
   for (const endpoints of [authEndpoints, catalogBrandEndpoints, catalogTypeEndpoints, catalogItemEndpoints]) {
     app.use(endpoints(context));
   }
-  app.use(notFound);
+  app.use(notFound(app));
   app.use(errorHandler);
   return { app, context };
 }
