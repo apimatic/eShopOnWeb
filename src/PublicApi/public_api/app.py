@@ -8,8 +8,9 @@ from public_api.api_model import bind_query_names_ignoring_case
 from public_api.data import entities  # noqa: F401  (registers the tables)
 from public_api.data.database import Base, create_database_engine
 from public_api.data.seed import seed_database
-from public_api.endpoints import auth, catalog_brands, catalog_items, catalog_types
+from public_api.endpoints import auth, catalog_brands, catalog_items, catalog_types, plans
 from public_api.errors import JsonResponse, add_error_handlers
+from public_api.maxio import create_maxio_client
 from public_api.settings import Settings
 
 
@@ -25,6 +26,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             seed_database(session)
         yield
         engine.dispose()
+        _app.state.maxio_client.close()
 
     app = FastAPI(
         title="eShopOnWeb PublicApi", version="v1", lifespan=lifespan, default_response_class=JsonResponse,
@@ -32,7 +34,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.session_factory = session_factory
+    app.state.maxio_client = create_maxio_client(settings)
     add_error_handlers(app)
-    for endpoints in (auth, catalog_brands, catalog_types, catalog_items):
+    for endpoints in (auth, catalog_brands, catalog_types, catalog_items, plans):
         app.include_router(endpoints.router)
     return app

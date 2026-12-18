@@ -22,6 +22,7 @@ uv run pytest                  # the tests
 |---|---|
 | `POST /api/authenticate` | anyone |
 | `GET /api/catalog-brands`, `/api/catalog-types`, `/api/catalog-items`, `/api/catalog-items/{id}` | anyone |
+| `GET /api/plans` (the Maxio site's plans, `handle` and `name`) | anyone |
 | `POST /api/catalog-items`, `PUT /api/catalog-items`, `DELETE /api/catalog-items/{id}` | `Administrators` |
 
 `POST /api/authenticate` with `{"username": "...", "password": "..."}` answers with a `token`, sent as
@@ -47,6 +48,9 @@ with pydantic-settings under its own name, ignoring case; endpoints take `settin
 | `HOST`, `PORT` | `127.0.0.1`, `5099` |
 | `DATABASE_PATH` | `data/eshop.db`, under `src/PublicApi` |
 | `CATALOG_BASE_URL` | empty |
+| `MAXIO_API_KEY`, `MAXIO_SITE_SUBDOMAIN` | empty; the Maxio site read by `GET /api/plans` |
+| `MAXIO_ENVIRONMENT` | `us` (or `eu`) |
 
 The database is a SQLite file. Startup creates the tables and seeds the demo data; after changing a
 table that already exists, delete the file.
+

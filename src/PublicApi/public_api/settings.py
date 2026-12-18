@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     port: int = 5099
     database_path: str = "data/eshop.db"
     catalog_base_url: str = ""
+    maxio_api_key: str = ""
+    maxio_site_subdomain: str = ""
+    maxio_environment: str = "us"
 
 
 def get_settings(request: Request) -> Settings:
