@@ -1,6 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
+using Microsoft.eShopWeb.Infrastructure.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,6 +13,18 @@ public static class Dependencies
 {
     public static void ConfigureServices(IConfiguration configuration, IServiceCollection services)
     {
+        var maxioSection = configuration.GetSection(MaxioOptions.SectionName);
+        services.Configure<MaxioOptions>(options =>
+        {
+            options.ApiKey = maxioSection["ApiKey"] ?? string.Empty;
+            options.Subdomain = maxioSection["Subdomain"] ?? string.Empty;
+            options.ProductFamilyHandle = maxioSection["ProductFamilyHandle"] ?? string.Empty;
+            options.BaseUrl = maxioSection["BaseUrl"];
+        });
+        services.AddSingleton<IMaxioBillingClient, MaxioBillingClient>();
+        services.AddSingleton<KeyedAsyncLock>();
+        services.AddScoped<ISubscriptionService, MaxioSubscriptionService>();
+
         bool useOnlyInMemoryDatabase = false;
         if (configuration["UseOnlyInMemoryDatabase"] != null)
         {
