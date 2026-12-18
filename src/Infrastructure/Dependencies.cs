@@ -23,6 +23,9 @@ public static class Dependencies
          
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseInMemoryDatabase("Identity"));
+
+            services.AddDbContext<SubscriptionDbContext>(options =>
+                options.UseInMemoryDatabase("Subscriptions"));
         }
         else
         {
@@ -35,6 +38,11 @@ public static class Dependencies
             // Add Identity DbContext
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
+
+            var subscriptionConnection = configuration.GetConnectionString("SubscriptionConnection")
+                ?? configuration.GetConnectionString("IdentityConnection");
+            services.AddDbContext<SubscriptionDbContext>(options =>
+                options.UseSqlServer(subscriptionConnection));
         }
     }
 }
