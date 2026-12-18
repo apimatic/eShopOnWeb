@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -13,7 +13,9 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +52,15 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+MapMaxioEnvironmentVariables(builder.Configuration);
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<IMaxioBillingClient, MaxioBillingClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+builder.Services.AddSingleton<SubscriptionOperationLock>();
+builder.Services.AddScoped<ISubscriptionBillingService, SubscriptionBillingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -160,6 +171,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -177,5 +189,27 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void MapMaxioEnvironmentVariables(IConfiguration configuration)
+{
+    SetIfMissing(configuration, $"{MaxioOptions.SectionName}:{nameof(MaxioOptions.ApiKey)}", "MAXIO_API_KEY");
+    SetIfMissing(configuration, $"{MaxioOptions.SectionName}:{nameof(MaxioOptions.Subdomain)}", "MAXIO_SITE_SUBDOMAIN");
+    SetIfMissing(configuration, $"{MaxioOptions.SectionName}:{nameof(MaxioOptions.ProductFamilyHandle)}", "MAXIO_DEFAULT_PRODUCT_FAMILY");
+    SetIfMissing(configuration, $"{MaxioOptions.SectionName}:{nameof(MaxioOptions.BaseUrl)}", "MAXIO_BASE_URL");
+
+    static void SetIfMissing(IConfiguration configuration, string configKey, string environmentVariable)
+    {
+        if (!string.IsNullOrWhiteSpace(configuration[configKey]))
+        {
+            return;
+        }
+
+        var value = Environment.GetEnvironmentVariable(environmentVariable);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            configuration[configKey] = value;
+        }
+    }
+}
 
 public partial class Program { }
