@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionBilling;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +51,17 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Subscription billing (Maxio Advanced Billing). All settings are bound from the "Maxio"
+// section; values are supplied via user-secrets/environment, never checked into the repo.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.SectionName));
+builder.Services.AddHttpClient<MaxioApiClient>(client => client.Timeout = TimeSpan.FromSeconds(30))
+    .SetHandlerLifetime(TimeSpan.FromMinutes(5));
+builder.Services.AddSingleton<SubscriptionCoordinator>();
+builder.Services.AddScoped<IUserReferenceProvider, UserReferenceProvider>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
