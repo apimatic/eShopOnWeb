@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using Microsoft.eShopWeb.PublicApi.Subscriptions.Configuration;
+using Microsoft.eShopWeb.PublicApi.Subscriptions.Maxio;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +88,29 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// The sandbox delivers Maxio settings as MAXIO_* variables. Project them onto the
+// Maxio: configuration section so all keys remain provider-agnostic. Values are
+// loaded from the environment or .NET user-secrets, never from this repository.
+var maxioEnvironmentBindings = new (string Key, string Variable)[]
+{
+    (MaxioSettings.SectionName + ":ApiKey", "MAXIO_API_KEY"),
+    (MaxioSettings.SectionName + ":Subdomain", "MAXIO_SITE_SUBDOMAIN"),
+    (MaxioSettings.SectionName + ":ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY")
+};
+builder.Configuration.AddInMemoryCollection(maxioEnvironmentBindings
+    .Select(binding => new KeyValuePair<string, string?>(binding.Key, Environment.GetEnvironmentVariable(binding.Variable)))
+    .Where(binding => !string.IsNullOrWhiteSpace(binding.Value)));
+
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.SectionName))
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ApiKey), $"{MaxioSettings.SectionName}:ApiKey is required.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.Subdomain) || !string.IsNullOrWhiteSpace(settings.BaseUrl),
+        $"{MaxioSettings.SectionName}:Subdomain is required unless {MaxioSettings.SectionName}:BaseUrl is set.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ProductFamilyHandle), $"{MaxioSettings.SectionName}:ProductFamilyHandle is required.");
+
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
