@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http.Headers;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +52,38 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio Advanced Billing. All settings come from the Maxio section; the base
+// URL is derived from the spec's server template unless it is explicitly set.
+builder.Services.AddSingleton(serviceProvider =>
+{
+    var settings = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>()
+                   ?? new MaxioSettings();
+    if (string.IsNullOrWhiteSpace(settings.ApiKey)
+        || string.IsNullOrWhiteSpace(settings.Subdomain)
+        || string.IsNullOrWhiteSpace(settings.ProductFamilyHandle))
+    {
+        throw new InvalidOperationException(
+            "Maxio billing is not configured. Set Maxio:ApiKey, Maxio:Subdomain and Maxio:ProductFamilyHandle (for example via user-secrets).");
+    }
+
+    return settings;
+});
+builder.Services.AddSingleton<SubscriptionIdempotencyLock>();
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>((serviceProvider, client) =>
+{
+    var settings = serviceProvider.GetRequiredService<MaxioSettings>();
+    var baseUrl = string.IsNullOrWhiteSpace(settings.BaseUrl)
+        ? $"https://{settings.Subdomain}.chargify.com"
+        : settings.BaseUrl;
+    client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(30);
+    // openapi.yaml: BasicAuth username is the API key; password is "x".
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+        "Basic",
+        Convert.ToBase64String(Encoding.UTF8.GetBytes($"{settings.ApiKey}:x")));
+});
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
