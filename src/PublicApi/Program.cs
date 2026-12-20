@@ -1,7 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +20,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +57,60 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
+
+// The deployment's Maxio credentials arrive in MAXIO_* environment variables. Map them
+// onto the Maxio: configuration keys; anything not set here still comes from
+// user-secrets or another configuration provider. No value is written to the repo.
+builder.Configuration.AddInMemoryCollection(
+    new Dictionary<string, string?>
+    {
+        ["Maxio:ApiKey"] = Environment.GetEnvironmentVariable("MAXIO_API_KEY"),
+        ["Maxio:Subdomain"] = Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN"),
+        ["Maxio:ProductFamilyHandle"] = Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY")
+    }.Where(pair => !string.IsNullOrWhiteSpace(pair.Value)));
+
+var maxioSection = builder.Configuration.GetRequiredSection(MaxioOptions.SectionName);
+builder.Services.AddOptions<MaxioOptions>()
+    .Bind(maxioSection)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+var maxioOptions = maxioSection.Get<MaxioOptions>()!;
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    // The SDK has no sandbox enum: the sandbox is selected by site and credentials.
+    options.Environment = ServerEnvironment.Us;
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioOptions.ApiKey,
+        // HTTP Basic for Maxio uses the API key as username and the protocol constant "x".
+        Password = "x"
+    };
+    options.Server.Production.Us.Site = maxioOptions.Subdomain;
+    if (!string.IsNullOrWhiteSpace(maxioOptions.BaseUrl))
+        options.Server.Production.Us.BaseUrl = maxioOptions.BaseUrl;
+
+    // Per-attempt bound; the service applies a 30s whole-call budget on top.
+    options.Timeout = TimeSpan.FromSeconds(10);
+    options.Logging = new LoggingOptions
+    {
+        // Never log request bodies: they carry customer PII. The DI logging factory
+        // is filled by AddMaxioAdvancedBillingClient, so {API}_LOG cannot arm trace.
+        LogRequestBody = false,
+        RedactedKeys =
+        [
+            "sig", "signature", "access_token", "apikey", "api_key", "client_secret",
+            "password", "refresh_token", "code", "assertion", "client_assertion",
+            "first_name", "last_name", "email", "reference", "customer", "customer_reference"
+        ]
+    };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
