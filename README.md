@@ -164,6 +164,13 @@ You should be able to make requests to localhost:5106 for the Web project, and l
 
 You can also run the applications by using the instructions located in their `Dockerfile` file in the root of each project. Again, run these commands from the root of the solution (where the .sln file is located).
 
+## Recurring subscriptions with Maxio
+
+The PublicApi includes an additive subscription capability (plans, subscribe, and
+my-subscriptions) backed by Maxio Advanced Billing. See
+[docs/subscription-billing.md](docs/subscription-billing.md) for configuration and a
+step-by-step verification guide.
+
 ## Community Extensions
 
 We have some great contributions from the community, and while these aren't maintained by Microsoft we still want to highlight them.
