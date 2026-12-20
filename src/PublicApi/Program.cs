@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -44,6 +45,7 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddMaxioBilling(builder.Configuration);
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -84,6 +86,29 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// The sandbox credentials arrive as MAXIO_* variables. Map only the names
+// (never values) into the Maxio: configuration section; user-secrets and
+// standard Maxio__* variables remain valid sources too.
+var maxioEnvironmentMappings = new (string Variable, string Key)[]
+{
+    ("MAXIO_API_KEY", "Maxio:ApiKey"),
+    ("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain"),
+    ("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle"),
+};
+var maxioValues = new Dictionary<string, string?>();
+foreach (var mapping in maxioEnvironmentMappings)
+{
+    var value = Environment.GetEnvironmentVariable(mapping.Variable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioValues[mapping.Key] = value;
+    }
+}
+if (maxioValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioValues);
+}
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -157,6 +182,8 @@ app.UseMiddleware<ExceptionMiddleware>();
 app.UseHttpsRedirection();
 
 app.UseRouting();
+
+app.UseAuthentication();
 
 app.UseCors(CORS_POLICY);
 

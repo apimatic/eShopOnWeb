@@ -28,7 +28,13 @@ public class ApiTokenHelper
 
     private static string CreateToken(string userName, string[] roles)
     {
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        var claims = new List<Claim>
+        {
+            new Claim(ClaimTypes.Name, userName),
+            new Claim(ClaimTypes.NameIdentifier, userName.StartsWith("admin", StringComparison.OrdinalIgnoreCase)
+                ? "aaaaaaaa-0000-0000-0000-000000000001"
+                : "aaaaaaaa-0000-0000-0000-000000000002"),
+        };
 
         foreach (var role in roles)
         {

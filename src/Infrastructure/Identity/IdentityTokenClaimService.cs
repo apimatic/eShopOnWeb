@@ -27,7 +27,18 @@ public class IdentityTokenClaimService : ITokenClaimsService
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        // NameIdentifier is the stable user id used by subscription billing;
+        // Name (the email) is kept for backwards compatibility with existing
+        // tokens and other consumers.
+        var claims = new List<Claim>
+        {
+            new Claim(ClaimTypes.Name, userName),
+            new Claim(ClaimTypes.NameIdentifier, user.Id),
+        };
+        if (userName.Contains('@'))
+        {
+            claims.Add(new Claim(ClaimTypes.Email, userName));
+        }
 
         foreach (var role in roles)
         {
