@@ -14,6 +14,11 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +55,73 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
+
+// Maxio bindings: exactly Maxio:ApiKey, Maxio:Subdomain, Maxio:ProductFamilyHandle and
+// Maxio:BaseUrl. Credentials are supplied by user-secrets or Maxio__* environment
+// variables — never by repository settings.
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey))
+{
+    throw new InvalidOperationException("Maxio:ApiKey is not configured.");
+}
+if (string.IsNullOrWhiteSpace(maxioSettings.Subdomain))
+{
+    throw new InvalidOperationException("Maxio:Subdomain is not configured.");
+}
+if (string.IsNullOrWhiteSpace(maxioSettings.ProductFamilyHandle))
+{
+    throw new InvalidOperationException("Maxio:ProductFamilyHandle is not configured.");
+}
+builder.Services.AddSingleton(maxioSettings);
+
+var maxioEnvironment = string.Equals(
+    Environment.GetEnvironmentVariable("MAXIO_ENVIRONMENT"), "EU", StringComparison.OrdinalIgnoreCase)
+    ? ServerEnvironment.Eu
+    : ServerEnvironment.Us;
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        options.BasicAuth = new BasicAuthCredentials
+        {
+            Username = maxioSettings.ApiKey,
+            Password = "x"
+        };
+        options.Environment = maxioEnvironment;
+        if (maxioEnvironment == ServerEnvironment.Eu)
+        {
+            options.Server.Production.Eu.Site = maxioSettings.Subdomain;
+            if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+            {
+                options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+            }
+        }
+        else
+        {
+            options.Server.Production.Us.Site = maxioSettings.Subdomain;
+            if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+            {
+                options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+            }
+        }
+
+        // Per-attempt bound; the endpoint's CancellationToken is the whole-call budget.
+        options.Timeout = TimeSpan.FromSeconds(5);
+        options.Retry = new RetryOptions { MaxRetries = 2 };
+        // CreateCustomer carries PII: never log request bodies. The DI registration
+        // assigns Logging.LoggerFactory from the container when it constructs the client.
+        options.Logging = options.Logging with
+        {
+            LogRequestBody = false,
+            LogRequestHeaders = false,
+            LogResponseHeaders = false
+        };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+builder.Services.AddScoped<ISubscriptionBillingService, MaxioSubscriptionBillingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
