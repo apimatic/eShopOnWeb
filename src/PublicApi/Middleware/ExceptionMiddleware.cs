@@ -41,6 +41,21 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is BillingProviderException billingException)
+        {
+            var statusCode = billingException.StatusCode >= 400 && billingException.StatusCode <= 599
+                ? billingException.StatusCode
+                : (int)HttpStatusCode.BadGateway;
+            context.Response.StatusCode = statusCode;
+            var message = billingException.Errors.Count > 0
+                ? $"{billingException.Message} ({string.Join("; ", billingException.Errors)})"
+                : billingException.Message;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = statusCode,
+                Message = message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
