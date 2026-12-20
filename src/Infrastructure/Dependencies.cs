@@ -20,9 +20,12 @@ public static class Dependencies
         {
             services.AddDbContext<CatalogContext>(c =>
                c.UseInMemoryDatabase("Catalog"));
-         
+
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseInMemoryDatabase("Identity"));
+
+            services.AddDbContext<SubscriptionContext>(options =>
+                options.UseInMemoryDatabase("Subscriptions"));
         }
         else
         {
@@ -35,6 +38,12 @@ public static class Dependencies
             // Add Identity DbContext
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
+
+            // Separate history table: catalog migrations must not be replayed by the
+            // subscription context (and vice versa).
+            services.AddDbContext<SubscriptionContext>(options =>
+                options.UseSqlServer(configuration.GetConnectionString("CatalogConnection"),
+                    sql => sql.MigrationsHistoryTable("__SubscriptionMigrationsHistory")));
         }
     }
 }
