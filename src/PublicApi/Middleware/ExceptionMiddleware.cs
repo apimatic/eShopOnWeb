@@ -4,16 +4,20 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.SubscriptionBilling;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly ILogger<ExceptionMiddleware> _logger;
 
-    public ExceptionMiddleware(RequestDelegate next)
+    public ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
     {
         _next = next;
+        _logger = logger;
     }
 
     public async Task InvokeAsync(HttpContext httpContext)
@@ -24,7 +28,8 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            _logger.LogError(ex, "Unhandled error on {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -34,21 +39,41 @@ public class ExceptionMiddleware
 
         if (exception is DuplicateException duplicationException)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
+            await WriteErrorAsync(context, HttpStatusCode.Conflict, duplicationException.Message);
+        }
+        else if (exception is SubscriptionRequestException requestException)
+        {
+            await WriteErrorAsync(context, HttpStatusCode.BadRequest, requestException.Message);
+        }
+        else if (exception is SubscriptionConflictException conflictException)
+        {
+            await WriteErrorAsync(context, HttpStatusCode.Conflict, conflictException.Message);
+        }
+        else if (exception is MaxioProviderException providerException)
+        {
+            // Provider messages are already caller-safe; provider bodies stay in logs.
+            var status = providerException.Kind switch
             {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
+                ProviderFailureKind.NotFound => HttpStatusCode.NotFound,
+                ProviderFailureKind.InvalidRequest => HttpStatusCode.BadRequest,
+                ProviderFailureKind.Unavailable => HttpStatusCode.ServiceUnavailable,
+                _ => HttpStatusCode.BadGateway
+            };
+            await WriteErrorAsync(context, status, providerException.Message);
         }
         else
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
+            await WriteErrorAsync(context, HttpStatusCode.InternalServerError, exception.Message);
         }
+    }
+
+    private static async Task WriteErrorAsync(HttpContext context, HttpStatusCode status, string message)
+    {
+        context.Response.StatusCode = (int)status;
+        await context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
