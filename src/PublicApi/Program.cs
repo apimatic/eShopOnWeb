@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -24,6 +25,25 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Sandbox/production credentials arrive as environment variables. Map them into the same
+// Maxio configuration section used by user-secrets and appsettings; no values are stored in
+// the repository.
+var maxioEnvironmentMappings = new Dictionary<string, string?>();
+foreach (var (configKey, environmentVariable) in new[]
+{
+    ("ApiKey", "MAXIO_API_KEY"),
+    ("Subdomain", "MAXIO_SITE_SUBDOMAIN"),
+    ("ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY")
+})
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioEnvironmentMappings[$"{MaxioOptions.SectionName}:{configKey}"] = value;
+    }
+}
+builder.Configuration.AddInMemoryCollection(maxioEnvironmentMappings);
 
 builder.Services.AddEndpoints();
 
@@ -50,6 +70,17 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio subscription billing. Settings are validated at startup so a bad/missing
+// configuration fails fast instead of surfacing as a failed subscription request.
+builder.Services.AddOptions<MaxioOptions>()
+    .Bind(builder.Configuration.GetRequiredSection(MaxioOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<MaxioOptions>, MaxioOptionsValidator>();
+builder.Services.AddHttpClient<IMaxioApiClient, MaxioApiClient>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+builder.Services.AddHttpContextAccessor();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -125,6 +156,12 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 app.Logger.LogInformation("PublicApi App created...");
+
+var configuredMaxio = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<MaxioOptions>>().Value;
+app.Logger.LogInformation(
+    "Maxio billing configured for {BaseUrl} and product family {ProductFamilyHandle}.",
+    configuredMaxio.ResolveBaseUrl(),
+    configuredMaxio.ProductFamilyHandle);
 
 app.Logger.LogInformation("Seeding Database...");
 
