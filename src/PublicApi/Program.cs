@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,10 +19,12 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -50,6 +57,44 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
+
+// Maxio settings are supplied only by configuration (environment -> user-secrets in Development).
+builder.Services.AddOptions<MaxioOptions>()
+    .Bind(builder.Configuration.GetSection("Maxio"))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddSingleton(sp =>
+{
+    var maxio = sp.GetRequiredService<IOptions<MaxioOptions>>().Value;
+    var options = new MaxioAdvancedBillingClientOptions
+    {
+        Environment = ServerEnvironment.Us,
+        Timeout = TimeSpan.FromSeconds(10),
+        BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey, Password = "x" },
+        Logging = new LoggingOptions
+        {
+            LoggerFactory = sp.GetRequiredService<ILoggerFactory>(),
+            LogRequestBody = false,
+            RedactedKeys = ["email", "first_name", "last_name", "customer[email]",
+                "customer[first_name]", "customer[last_name]", "api_key", "password"]
+        }
+    };
+    options.Server.Production.Us.Site = maxio.Subdomain;
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+        options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+
+    // Reuse one client for the process; the per-attempt Timeout above bounds each attempt.
+    var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
+    var httpClient = new HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    return new MaxioAdvancedBillingClient(httpClient, options);
+});
+
+builder.Services.AddScoped<BillingClaimStore>();
+builder.Services.AddScoped<MaxioPlanCatalog>();
+builder.Services.AddScoped<MaxioCustomerService>();
+builder.Services.AddScoped<SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -123,6 +168,17 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Fail fast on a deployment fault rather than on the first shopper's subscribe request.
+var maxioConfig = app.Services.GetRequiredService<IOptions<MaxioOptions>>().Value;
+if (string.IsNullOrWhiteSpace(maxioConfig.ApiKey) ||
+    string.IsNullOrWhiteSpace(maxioConfig.Subdomain) ||
+    string.IsNullOrWhiteSpace(maxioConfig.ProductFamilyHandle))
+{
+    throw new InvalidOperationException(
+        "Maxio:ApiKey, Maxio:Subdomain and Maxio:ProductFamilyHandle must all be configured " +
+        "before PublicApi starts. Never echo their values.");
+}
 
 app.Logger.LogInformation("PublicApi App created...");
 
