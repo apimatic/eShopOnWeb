@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +19,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +90,65 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Subscription capability: bind and validate before the host starts serving requests.
+builder.Services.AddHttpContextAccessor();
+
+var maxioSection = builder.Configuration.GetSection(MaxioSettings.SectionName);
+var maxioSettings = maxioSection.Get<MaxioSettings>() ?? new MaxioSettings();
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(maxioSection)
+    .ValidateDataAnnotations()
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ApiKey),
+        $"{MaxioSettings.SectionName}:ApiKey must not be blank.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.Subdomain),
+        $"{MaxioSettings.SectionName}:Subdomain must not be blank.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ProductFamilyHandle),
+        $"{MaxioSettings.SectionName}:ProductFamilyHandle must not be blank.")
+    .Validate(settings =>
+        string.IsNullOrWhiteSpace(settings.BaseUrl)
+        || (Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUri)
+            && (baseUri.Scheme == Uri.UriSchemeHttp || baseUri.Scheme == Uri.UriSchemeHttps)
+            && !settings.BaseUrl.Contains('{') && !settings.BaseUrl.Contains('}')),
+        $"{MaxioSettings.SectionName}:BaseUrl must be a complete http(s) URL when set.")
+    .ValidateOnStart();
+
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        options.Environment = ServerEnvironment.Us;
+        options.BasicAuth = new BasicAuthCredentials
+        {
+            Username = maxioSettings.ApiKey,
+            Password = "x"
+        };
+        options.Timeout = TimeSpan.FromSeconds(10);
+        options.Logging = options.Logging with
+        {
+            LogRequestBody = false,
+            LogRequestHeaders = false,
+            LogResponseHeaders = false,
+            RedactedKeys =
+            [
+                "sig", "signature", "access_token", "apikey", "api_key",
+                "client_secret", "password", "refresh_token", "code", "assertion", "client_assertion",
+                "email", "first_name", "last_name", "reference"
+            ]
+        };
+
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        }
+        else
+        {
+            options.Server.Production.Us.Site = maxioSettings.Subdomain;
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
