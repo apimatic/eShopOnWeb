@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -13,7 +14,11 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            var client = _application.CreateClient();
+            // Use HTTPS up front: the app redirects HTTP, and HttpClient would
+            // drop the bearer token while following that redirect.
+            client.BaseAddress = new Uri("https://localhost");
+            return client;
         }
     }
 

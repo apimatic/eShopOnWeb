@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http.Headers;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +86,28 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Maxio Advanced Billing. Credentials come from the Maxio configuration section
+// (user-secrets locally), never from appsettings or source control.
+var maxioConfig = builder.Configuration.GetSection(MaxioSettings.SectionName);
+builder.Services.Configure<MaxioSettings>(maxioConfig);
+var maxioSettings = maxioConfig.Get<MaxioSettings>() ?? new MaxioSettings();
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>(client =>
+{
+    if (!maxioSettings.IsConfigured)
+    {
+        // The endpoints report this as a 503 rather than preventing the rest of
+        // the API from starting when billing has not been configured.
+        return;
+    }
+
+    client.BaseAddress = new Uri(maxioSettings.ResolveBaseAddress(builder.Configuration[MaxioSettings.EnvironmentSettingName]));
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+        "Basic",
+        Convert.ToBase64String(Encoding.ASCII.GetBytes($"{maxioSettings.ApiKey}:x")));
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
