@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using Microsoft.eShopWeb.PublicApi.Subscriptions.Maxio;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +86,39 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Map the MAXIO_* credential names onto the Maxio configuration section. Values may
+// also come from user-secrets or Maxio__* environment variables; nothing is hard-coded.
+var maxioOverrides = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+void MapMaxioVariable(string variableName, string configKey)
+{
+    var value = Environment.GetEnvironmentVariable(variableName);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioOverrides[configKey] = value;
+    }
+}
+
+MapMaxioVariable("MAXIO_API_KEY", "Maxio:ApiKey");
+MapMaxioVariable("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain");
+MapMaxioVariable("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle");
+
+// The Billing API documents distinct US and EU hosts. MAXIO_ENVIRONMENT selects the
+// derived host only when no explicit Maxio:BaseUrl override has been supplied.
+if (string.Equals(Environment.GetEnvironmentVariable("MAXIO_ENVIRONMENT"), "EU", StringComparison.OrdinalIgnoreCase)
+    && string.IsNullOrWhiteSpace(builder.Configuration[$"{MaxioSettings.SectionName}:BaseUrl"]))
+{
+    var subdomain = maxioOverrides.TryGetValue($"{MaxioSettings.SectionName}:Subdomain", out var mapped)
+        ? mapped
+        : builder.Configuration[$"{MaxioSettings.SectionName}:Subdomain"];
+    maxioOverrides[$"{MaxioSettings.SectionName}:BaseUrl"] = $"https://{subdomain}.ebilling.maxio.com";
+}
+builder.Configuration.AddInMemoryCollection(maxioOverrides);
+
+builder.Services.AddOptions<MaxioSettings>().Bind(builder.Configuration.GetSection(MaxioSettings.SectionName));
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -160,6 +195,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
