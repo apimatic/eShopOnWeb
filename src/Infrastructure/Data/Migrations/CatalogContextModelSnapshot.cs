@@ -149,6 +149,44 @@ namespace Microsoft.eShopWeb.Infrastructure.Data.Migrations
                     b.ToTable("CatalogTypes");
                 });
 
+            modelBuilder.Entity("Microsoft.eShopWeb.ApplicationCore.Entities.DebtAggregate.SpinwheelLink", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"), 1L, 1);
+
+                    b.Property<int>("DeliveredRefresh")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("LinkedOn")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("RefreshSequence")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ShopperName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("SpinwheelUserId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShopperName")
+                        .IsUnique();
+
+                    b.HasIndex("SpinwheelUserId")
+                        .IsUnique();
+
+                    b.ToTable("SpinwheelLinks");
+                });
+
             modelBuilder.Entity("Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate.Order", b =>
                 {
                     b.Property<int>("Id")

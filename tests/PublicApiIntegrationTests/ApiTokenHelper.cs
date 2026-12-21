@@ -26,6 +26,12 @@ namespace PublicApiIntegrationTests
             return CreateToken(userName, roles);
         }
 
+        /// <summary>A shopper token for any user name (debt endpoints only need the JWT's name claim).</summary>
+        public static string GetTokenFor(string userName)
+        {
+            return CreateToken(userName, new string[] { });
+        }
+
         private static string CreateToken(string userName, string[] roles)
         {
             var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
