@@ -13,9 +13,12 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.DebtEndpoints;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Spinwheel;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
@@ -50,6 +53,16 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Debt manager (Spinwheel). Settings come from the "Spinwheel" section: Spinwheel:ApiKey (user-secrets or
+// environment, never appsettings), and optional Spinwheel:BaseUrl / Spinwheel:SecureBaseUrl overrides.
+builder.Services.Configure<SpinwheelOptions>(builder.Configuration.GetSection(SpinwheelOptions.SectionName));
+builder.Services.AddHttpClient(SpinwheelClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<SpinwheelClient>();
+builder.Services.AddSingleton<BalanceRefreshCoordinator>();
+builder.Services.AddSingleton<DebtLinkGate>();
+builder.Services.AddScoped<DebtService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
