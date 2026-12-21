@@ -13,6 +13,7 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,6 +25,28 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Map the MAXIO_* environment variables onto the "Maxio:" configuration keys so the
+// same build can run against different Maxio sites/catalogs without code changes.
+// Only the variable *names* appear here; values are never written into the repository.
+// Existing configuration (user-secrets, appsettings, environment variables) wins.
+var maxioEnvironmentOverrides = new Dictionary<string, string?>();
+void MapMaxioEnvironmentVariable(string environmentVariableName, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariableName);
+    if (!string.IsNullOrWhiteSpace(value) && string.IsNullOrEmpty(builder.Configuration[configurationKey]))
+    {
+        maxioEnvironmentOverrides[configurationKey] = value;
+    }
+}
+MapMaxioEnvironmentVariable("MAXIO_API_KEY", "Maxio:ApiKey");
+MapMaxioEnvironmentVariable("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain");
+MapMaxioEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle");
+MapMaxioEnvironmentVariable("MAXIO_ENVIRONMENT", "Maxio:Environment");
+if (maxioEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentOverrides);
+}
 
 builder.Services.AddEndpoints();
 
@@ -50,6 +73,14 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio Advanced Billing subscription capability (see src/PublicApi/Maxio and
+// src/PublicApi/SubscriptionEndpoints). The Maxio OpenAPI specification in
+// maxio-spec/ is the authoritative contract for all Maxio interactions.
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient<MaxioClient>();
+builder.Services.AddScoped<MaxioSubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
