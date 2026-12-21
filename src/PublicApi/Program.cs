@@ -14,9 +14,11 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionBilling;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -50,6 +52,25 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio Advanced Billing: all settings come from the Maxio configuration section
+// (ApiKey, Subdomain, ProductFamilyHandle, optional BaseUrl). No values are hard-coded.
+builder.Services.AddOptions<MaxioOptions>()
+        .Bind(builder.Configuration.GetSection(MaxioOptions.SectionName))
+        .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey), "Maxio:ApiKey is required")
+        .Validate(o => !string.IsNullOrWhiteSpace(o.Subdomain) || !string.IsNullOrWhiteSpace(o.BaseUrl),
+            "Maxio:Subdomain is required unless Maxio:BaseUrl is set")
+        .Validate(o => !string.IsNullOrWhiteSpace(o.ProductFamilyHandle), "Maxio:ProductFamilyHandle is required")
+        .ValidateOnStart();
+builder.Services.AddSingleton<MaxioRequestLimiter>();
+builder.Services.AddHttpClient<MaxioApiClient>((serviceProvider, client) =>
+{
+    var maxio = serviceProvider.GetRequiredService<IOptions<MaxioOptions>>().Value;
+    var baseUrl = maxio.ResolveBaseUrl();
+    client.BaseAddress = new Uri(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/", UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
+builder.Services.AddSingleton<ISubscriptionService, SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -159,6 +180,8 @@ app.UseHttpsRedirection();
 app.UseRouting();
 
 app.UseCors(CORS_POLICY);
+
+app.UseAuthentication();
 
 app.UseAuthorization();
 
