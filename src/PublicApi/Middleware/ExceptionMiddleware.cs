@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -39,6 +40,23 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is MaxioApiException maxioApiException)
+        {
+            // Surface well-understood upstream rejections as-is; anything else from
+            // Maxio (auth, blocks, server errors) becomes a Bad Gateway.
+            var statusCode = maxioApiException.StatusCode switch
+            {
+                400 or 404 or 409 or 422 or 429 => maxioApiException.StatusCode,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+
+            context.Response.StatusCode = statusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = statusCode,
+                Message = maxioApiException.Message
             }.ToString());
         }
         else
