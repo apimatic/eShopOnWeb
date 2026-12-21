@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -13,7 +14,11 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            var client = _application.CreateClient();
+            // TestServer defaults to HTTP, which the app redirects to HTTPS; that
+            // redirect drops Authorization headers. Use the app's TLS scheme.
+            client.BaseAddress = new Uri("https://localhost");
+            return client;
         }
     }
 
