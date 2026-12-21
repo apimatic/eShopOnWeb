@@ -1,6 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.eShopWeb.ApplicationCore.Billing;
+using Microsoft.eShopWeb.ApplicationCore.Options;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
+using Microsoft.eShopWeb.Infrastructure.Services.Maxio;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -10,6 +13,8 @@ public static class Dependencies
 {
     public static void ConfigureServices(IConfiguration configuration, IServiceCollection services)
     {
+        ConfigureMaxio(configuration, services);
+
         bool useOnlyInMemoryDatabase = false;
         if (configuration["UseOnlyInMemoryDatabase"] != null)
         {
@@ -36,5 +41,16 @@ public static class Dependencies
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
         }
+    }
+
+    /// <summary>
+    /// Registers the Maxio Advanced Billing integration. Settings are bound from the
+    /// "Maxio" configuration section (Maxio:ApiKey, Maxio:Subdomain, Maxio:ProductFamilyHandle,
+    /// Maxio:BaseUrl). Values come from user-secrets / environment, never from the repository.
+    /// </summary>
+    private static void ConfigureMaxio(IConfiguration configuration, IServiceCollection services)
+    {
+        services.Configure<MaxioOptions>(configuration.GetSection(MaxioOptions.SectionName));
+        services.AddHttpClient<IMaxioBillingClient, MaxioBillingClient>();
     }
 }

@@ -25,6 +25,34 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Maxio configuration fallback: map the MAXIO_* environment variables onto the "Maxio:"
+// configuration keys when those keys are not already set (e.g. via user-secrets or
+// appsettings). Secret values are never stored in the repository; they arrive via
+// user-secrets or the environment.
+var maxioEnvMapping = new (string EnvironmentVariable, string ConfigKey)[]
+{
+    ("MAXIO_API_KEY", "Maxio:ApiKey"),
+    ("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain"),
+    ("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle"),
+    ("MAXIO_BASE_URL", "Maxio:BaseUrl"),
+};
+var maxioFallbacks = new List<KeyValuePair<string, string?>>();
+foreach (var (environmentVariable, configKey) in maxioEnvMapping)
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[configKey]))
+    {
+        var value = Environment.GetEnvironmentVariable(environmentVariable);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            maxioFallbacks.Add(new KeyValuePair<string, string?>(configKey, value));
+        }
+    }
+}
+if (maxioFallbacks.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioFallbacks);
+}
+
 builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
