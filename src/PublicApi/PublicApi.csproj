@@ -34,6 +34,9 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <!-- Generated Maxio SDK ships with the maxio-advanced-billing plugin, not NuGet.
+         Re-point this path if the plugin is installed elsewhere (CI/teammates). -->
+    <ProjectReference Include="C:\claude-runs\t1hyhasaan-maxio-cli260-openroutertencenthy4flashhigh-011\marketplace\plugins\maxio-advanced-billing\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj" />
   </ItemGroup>
 
 
