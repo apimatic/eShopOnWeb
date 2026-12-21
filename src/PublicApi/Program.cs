@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http.Headers;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -13,11 +14,14 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -84,6 +88,30 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Maxio Advanced Billing (spec: maxio-spec/maxio/openapi.yaml). Values are bound from
+// configuration/user-secrets only; an explicit BaseUrl override wins over the derived server URL.
+builder.Services.AddOptions<MaxioOptions>()
+    .Bind(builder.Configuration.GetSection(MaxioOptions.SectionName))
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey), "Maxio:ApiKey must be configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ProductFamilyHandle), "Maxio:ProductFamilyHandle must be configured.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.BaseUrl) || !string.IsNullOrWhiteSpace(o.Subdomain),
+        "Maxio:Subdomain or Maxio:BaseUrl must be configured.")
+    .ValidateOnStart();
+
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>((sp, client) =>
+{
+    var maxio = sp.GetRequiredService<IOptions<MaxioOptions>>().Value;
+    var baseUrl = ResolveMaxioBaseUrl(maxio);
+    client.BaseAddress = new Uri(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/", UriKind.Absolute);
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+        "Basic", Convert.ToBase64String(Encoding.ASCII.GetBytes($"{maxio.ApiKey}:x")));
+    client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("eShopOnWeb-Subscriptions/1.0");
+});
+
+builder.Services.AddSingleton<IKeyedSemaphore, KeyedSemaphore>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -177,5 +205,21 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+// Server URL templating from the spec's x-server-configuration (US and EU environments).
+// MAXIO_ENVIRONMENT selects the template when Maxio:BaseUrl is not supplied.
+static string ResolveMaxioBaseUrl(MaxioOptions options)
+{
+    if (!string.IsNullOrWhiteSpace(options.BaseUrl))
+    {
+        return options.BaseUrl.Trim();
+    }
+
+    var environment = Environment.GetEnvironmentVariable("MAXIO_ENVIRONMENT");
+    var template = string.Equals(environment, "EU", StringComparison.OrdinalIgnoreCase)
+        ? "https://{site}.ebilling.maxio.com"
+        : "https://{site}.chargify.com";
+    return template.Replace("{site}", Uri.EscapeDataString(options.Subdomain.Trim()));
+}
 
 public partial class Program { }
