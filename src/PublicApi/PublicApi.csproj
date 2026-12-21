@@ -34,6 +34,9 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <!-- Machine-local reference to the SDK shipped with the maxio-advanced-billing plugin.
+         Re-point this path if the plugin is installed elsewhere; the SDK source is never copied here. -->
+    <ProjectReference Include="..\..\..\marketplace\plugins\maxio-advanced-billing\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj" />
   </ItemGroup>
 
 
