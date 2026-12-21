@@ -13,6 +13,7 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.DebtEndpoints;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,19 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+// Ensure Spinwheel credentials stored in user-secrets are loaded regardless of environment.
+builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
+
+// The sandbox key is provided through the SPINWHEEL_API_KEY environment variable. Fall back to it
+// for Spinwheel:ApiKey when nothing has supplied that configuration key, without ever writing the
+// value into a repository file.
+var spinwheelApiKeyFromEnv = Environment.GetEnvironmentVariable("SPINWHEEL_API_KEY");
+if (string.IsNullOrWhiteSpace(builder.Configuration["Spinwheel:ApiKey"]) &&
+    !string.IsNullOrWhiteSpace(spinwheelApiKeyFromEnv))
+{
+    builder.Configuration["Spinwheel:ApiKey"] = spinwheelApiKeyFromEnv;
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
@@ -44,6 +58,9 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+// Spinwheel-backed debt manager (debts, account details, payability, balance refresh).
+builder.Services.AddDebtManager(builder.Configuration);
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
