@@ -18,10 +18,18 @@ public class CatalogContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<BasketItem> BasketItems { get; set; }
+    public DbSet<MaxioSubscriptionClaim> MaxioSubscriptionClaims { get; set; }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+
+        builder.Entity<MaxioSubscriptionClaim>(claim =>
+        {
+            claim.HasKey(c => c.ClaimKey);
+            claim.Property(c => c.ClaimKey).HasMaxLength(512);
+            claim.HasIndex(c => new { c.UserId, c.Kind });
+        });
     }
 }
