@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Billing.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -39,6 +40,34 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is MaxioApiException maxioApiException)
+        {
+            // Upstream Maxio API failures: meaningful 404/422 responses pass through;
+            // everything else (auth, rate limits, upstream 5xx, transport) surfaces as 502.
+            var maxioStatusCode = maxioApiException.HttpStatus switch
+            {
+                404 => (int)HttpStatusCode.NotFound,
+                422 => (int)HttpStatusCode.UnprocessableEntity,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+
+            context.Response.StatusCode = maxioStatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = maxioStatusCode,
+                Message = maxioApiException.Message
+            }.ToString());
+        }
+        else if (exception is SubscriptionBillingException subscriptionBillingException)
+        {
+            // Domain-level billing validation failures carry their own status code.
+            context.Response.StatusCode = subscriptionBillingException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = subscriptionBillingException.StatusCode,
+                Message = subscriptionBillingException.Message
             }.ToString());
         }
         else

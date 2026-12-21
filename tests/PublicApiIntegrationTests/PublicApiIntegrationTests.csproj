@@ -11,6 +11,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Shared in-memory fake of IMaxioClient, defined once in the unit test project. -->
+    <Compile Include="..\UnitTests\Billing\FakeMaxioClient.cs" Link="Billing\FakeMaxioClient.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="appsettings.test.json">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>

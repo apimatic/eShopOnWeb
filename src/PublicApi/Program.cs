@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -9,6 +10,8 @@ using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Billing;
+using Microsoft.eShopWeb.Infrastructure.Billing.Maxio;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
@@ -31,6 +34,28 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+// Maxio billing: allow the credentials/catalog settings to be supplied through
+// environment variables. Only the variable NAMES are referenced here — their values
+// are never stored in the repository. Keys that are already configured (via
+// appsettings or user-secrets) take precedence; environment variables fill gaps only.
+var maxioEnvironmentVariables = new Dictionary<string, string?>
+{
+    ["Maxio:ApiKey"] = Environment.GetEnvironmentVariable("MAXIO_API_KEY"),
+    ["Maxio:Subdomain"] = Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN"),
+    ["Maxio:ProductFamilyHandle"] = Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY"),
+    ["Maxio:SignupCardNumber"] = Environment.GetEnvironmentVariable("MAXIO_SIGNUP_CARD_NUMBER")
+};
+
+var maxioEnvironmentConfig = maxioEnvironmentVariables
+    .Where(entry => !string.IsNullOrWhiteSpace(entry.Value) &&
+                    string.IsNullOrWhiteSpace(builder.Configuration[entry.Key]))
+    .ToDictionary(entry => entry.Key, entry => entry.Value);
+
+if (maxioEnvironmentConfig.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentConfig);
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
@@ -44,6 +69,11 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+// Maxio Advanced Billing subscription capability (plans, subscribe, my-subscriptions).
+// Bound from the "Maxio" configuration section (Maxio:ApiKey, Maxio:Subdomain,
+// Maxio:ProductFamilyHandle, Maxio:BaseUrl).
+builder.Services.AddMaxioBilling(builder.Configuration);
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
