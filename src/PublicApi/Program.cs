@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +19,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +56,55 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpContextAccessor();
+
+// --- Maxio subscription billing (additive; the one-time commerce flow is untouched) ---
+var maxioSection = builder.Configuration.GetSection(MaxioSettings.SectionName);
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(maxioSection)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+var maxioSettings = maxioSection.Get<MaxioSettings>() ?? new MaxioSettings();
+foreach (var (name, value) in new[]
+{
+    ($"{MaxioSettings.SectionName}:ApiKey", maxioSettings.ApiKey),
+    ($"{MaxioSettings.SectionName}:Subdomain", maxioSettings.Subdomain),
+    ($"{MaxioSettings.SectionName}:ProductFamilyHandle", maxioSettings.ProductFamilyHandle)
+})
+{
+    if (string.IsNullOrWhiteSpace(value))
+        throw new InvalidOperationException($"{name} is not configured. Set it via user-secrets or the secret store before starting.");
+}
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey,
+        Password = "x" // Maxio Advanced Billing protocol constant, not a secret
+    };
+    options.Environment = ServerEnvironment.Us;
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl; // verbatim override
+    else
+        options.Server.Production.Us.Site = maxioSettings.Subdomain;
+    options.Timeout = TimeSpan.FromSeconds(10); // per attempt; the request budget is enforced in the service
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        RedactedKeys =
+        [
+            "sig", "signature", "access_token", "apikey", "api_key", "client_secret",
+            "password", "refresh_token", "code", "assertion", "client_assertion",
+            "email", "first_name", "last_name", "reference", "customer_reference"
+        ]
+    };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
