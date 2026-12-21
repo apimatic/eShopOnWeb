@@ -29,6 +29,9 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+// Ensure the Spinwheel credentials stored in .NET user-secrets are available in
+// every environment (CreateBuilder only loads user-secrets in Development).
+builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -44,6 +47,19 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+// Spinwheel debt-manager integration.
+builder.Services.Configure<Microsoft.eShopWeb.PublicApi.Spinwheel.SpinwheelSettings>(
+    builder.Configuration.GetSection("Spinwheel"));
+builder.Services.AddHttpClient<
+    Microsoft.eShopWeb.PublicApi.Spinwheel.ISpinwheelClient,
+    Microsoft.eShopWeb.PublicApi.Spinwheel.SpinwheelClient>();
+builder.Services.AddSingleton<
+    Microsoft.eShopWeb.PublicApi.Spinwheel.ISpinwheelUserLinkStore,
+    Microsoft.eShopWeb.PublicApi.Spinwheel.InMemorySpinwheelUserLinkStore>();
+builder.Services.AddSingleton<
+    Microsoft.eShopWeb.PublicApi.Spinwheel.IRefreshCoordinator,
+    Microsoft.eShopWeb.PublicApi.Spinwheel.RefreshCoordinator>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
