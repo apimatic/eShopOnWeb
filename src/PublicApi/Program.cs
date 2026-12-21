@@ -14,10 +14,13 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Maxio;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -50,6 +53,37 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio settings are bound from the "Maxio:" section. Environment variables are
+// mapped into that section so the same build works with user-secrets or with a
+// container/env-only deployment. Values are never written to repository files.
+var maxioEnvironmentValues = new Dictionary<string, string?>();
+void MapMaxioSetting(string key, string environmentVariable)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioEnvironmentValues[$"{MaxioOptions.SectionName}:{key}"] = value;
+    }
+}
+MapMaxioSetting(nameof(MaxioOptions.ApiKey), "MAXIO_API_KEY");
+MapMaxioSetting(nameof(MaxioOptions.Subdomain), "MAXIO_SITE_SUBDOMAIN");
+MapMaxioSetting(nameof(MaxioOptions.ProductFamilyHandle), "MAXIO_DEFAULT_PRODUCT_FAMILY");
+if (maxioEnvironmentValues.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentValues);
+}
+
+var maxioSection = builder.Configuration.GetSection(MaxioOptions.SectionName);
+var maxioOptions = maxioSection.Get<MaxioOptions>() ?? new MaxioOptions();
+builder.Services.AddSingleton<IValidateOptions<MaxioOptions>, MaxioOptionsValidator>();
+builder.Services.AddOptions<MaxioOptions>().Bind(maxioSection).ValidateOnStart();
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>(client =>
+{
+    client.BaseAddress = new Uri(maxioOptions.GetBaseAddress(), UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
