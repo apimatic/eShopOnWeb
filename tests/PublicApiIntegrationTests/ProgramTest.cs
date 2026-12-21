@@ -9,6 +9,8 @@ public class ProgramTest
 {
     private static WebApplicationFactory<Program> _application = new();
 
+    public static WebApplicationFactory<Program> Application => _application;
+
     public static HttpClient NewClient
     {
         get

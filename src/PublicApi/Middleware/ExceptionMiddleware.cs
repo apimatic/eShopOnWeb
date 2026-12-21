@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.DebtEndpoints;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -32,7 +33,19 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is BadHttpRequestException badRequestException)
+        {
+            // Malformed request (for example a body that is not valid JSON for the endpoint).
+            context.Response.StatusCode = badRequestException.StatusCode;
+            var reason = $"The request could not be read: {badRequestException.Message}";
+            await context.Response.WriteAsJsonAsync(new DebtErrorResponse
+            {
+                StatusCode = context.Response.StatusCode,
+                Reason = reason,
+                Message = reason
+            });
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
