@@ -27,7 +27,13 @@ public class IdentityTokenClaimService : ITokenClaimsService
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        // NameIdentifier is the stable Identity user id; subscription references use it so
+        // a renamed user name cannot orphan a subscription. Name is kept for compatibility.
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, user.Id),
+            new(ClaimTypes.Name, userName)
+        };
 
         foreach (var role in roles)
         {
