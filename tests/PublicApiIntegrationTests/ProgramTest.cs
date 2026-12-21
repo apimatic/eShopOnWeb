@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc.Testing;
+﻿using System;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Net.Http;
 
@@ -13,6 +14,9 @@ public class ProgramTest
     {
         get
         {
+            // Use HTTPS directly: the app redirects HTTP to HTTPS, and the redirect
+            // drops the bearer header on test requests.
+            _application.ClientOptions.BaseAddress = new Uri("https://localhost");
             return _application.CreateClient();
         }
     }
