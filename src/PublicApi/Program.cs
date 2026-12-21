@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -13,7 +18,9 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Configuration;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -24,6 +31,68 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Credentials arrive as environment variables but are bound only from the four
+// Maxio: configuration keys. Missing values fail fast, before the host can serve requests.
+MaxioConfigurationMapping.AddEnvironmentValues(builder.Configuration);
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>()
+                    ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey))
+    throw new InvalidOperationException("Maxio:ApiKey is not configured.");
+if (string.IsNullOrWhiteSpace(maxioSettings.Subdomain))
+    throw new InvalidOperationException("Maxio:Subdomain is not configured.");
+if (string.IsNullOrWhiteSpace(maxioSettings.ProductFamilyHandle))
+    throw new InvalidOperationException("Maxio:ProductFamilyHandle is not configured.");
+builder.Services.AddSingleton(maxioSettings);
+
+// MAXIO_ENVIRONMENT has no Maxio: key of its own; it only selects the SDK server node.
+var maxioIsEu = string.Equals(
+    Environment.GetEnvironmentVariable("MAXIO_ENVIRONMENT"), "EU", StringComparison.OrdinalIgnoreCase);
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey, Password = "x" };
+        options.Environment = maxioIsEu ? ServerEnvironment.Eu : ServerEnvironment.Us;
+
+        // Per-attempt bound. The service applies a 20s whole-call token as well.
+        options.Timeout = TimeSpan.FromSeconds(10);
+        options.Retry = new RetryOptions
+        {
+            MaxRetries = 2,
+            Delay = TimeSpan.FromMilliseconds(500),
+            BackoffFactor = 2,
+            MaxJitter = TimeSpan.FromMilliseconds(100)
+        };
+
+        // Never let an environment variable turn on unredacted request bodies.
+        options.Logging = new LoggingOptions
+        {
+            LoggerFactory = LoggerFactory.Create(logging => logging.AddConfiguration(builder.Configuration.GetSection("Logging"))),
+            LogRequestBody = false,
+            RedactedKeys = ["email", "first_name", "last_name", "reference"]
+        };
+
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            // Optional override is used verbatim.
+            if (maxioIsEu) options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+            else options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        }
+        else if (maxioIsEu)
+        {
+            options.Server.Production.Eu.Site = maxioSettings.Subdomain;
+        }
+        else
+        {
+            options.Server.Production.Us.Site = maxioSettings.Subdomain;
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+
+builder.Services.AddScoped<IMaxioBillingService, MaxioBillingService>();
 
 builder.Services.AddEndpoints();
 
