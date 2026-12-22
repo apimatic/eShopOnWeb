@@ -13,7 +13,15 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            var client = _application.CreateClient();
+
+            // The app has UseHttpsRedirection; the default http base address makes it 307-redirect
+            // to https, and the Authorization header does not survive that cross-origin hop — every
+            // [Authorize] endpoint would see an anonymous request (401). Talk https directly
+            // (TestServer is scheme-agnostic).
+            client.BaseAddress = new System.Uri("https://localhost");
+
+            return client;
         }
     }
 

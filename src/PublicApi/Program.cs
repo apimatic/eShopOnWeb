@@ -1,7 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +18,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionBilling;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -44,6 +49,68 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+// ---- Maxio Advanced Billing (subscription billing) ----
+var maxioSection = builder.Configuration.GetSection(MaxioOptions.CONFIG_NAME);
+builder.Services.Configure<MaxioOptions>(maxioSection);
+
+// Credential fail-fast: refuse to start rather than discover a missing or blank setting as an
+// AuthSchemeException on the first billing call. The SDK's own environment-variable fallbacks
+// (MAXIO_ADVANCED_BILLING_BASIC_AUTH_USERNAME/PASSWORD) are deliberately left unset — this
+// integration assigns credentials in code from the bound configuration, and a code-set value
+// always wins. The messages name the missing key and never echo a value.
+var maxioSettings = maxioSection.Get<MaxioOptions>() ?? new MaxioOptions();
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey))
+{
+    throw new InvalidOperationException(
+        "Maxio:ApiKey is not configured. Set it via user-secrets, environment variable, or your secret store before starting the app.");
+}
+if (string.IsNullOrWhiteSpace(maxioSettings.Subdomain) && string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+{
+    throw new InvalidOperationException(
+        "Maxio:Subdomain (or the Maxio:BaseUrl override) is not configured. Set one via user-secrets, environment variable, or your secret store before starting the app.");
+}
+if (string.IsNullOrWhiteSpace(maxioSettings.ProductFamilyHandle))
+{
+    throw new InvalidOperationException(
+        "Maxio:ProductFamilyHandle is not configured. Set it via user-secrets, environment variable, or your secret store before starting the app.");
+}
+
+// The SDK client is a singleton over its own named HttpClient (infinite HttpClient timeout —
+// MaxioCallRunner bounds each whole call with its 60 s budget). The options object is built once
+// at first resolve and captured, so a rotated API key takes effect on process restart.
+builder.Services.AddMaxioAdvancedBillingClient(clientOptions =>
+    {
+        // HTTP Basic: the username is the Maxio Chargify API key; the password is the scheme's
+        // documented constant "x" — both halves are required, and a blank half is misconfigured.
+        clientOptions.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey, Password = "x" };
+        clientOptions.Environment = ServerEnvironment.Us;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            // Verbatim base-address override (Production server group): used as-is instead of
+            // deriving the address from the subdomain.
+            clientOptions.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        }
+        else
+        {
+            clientOptions.Server.Production.Us.Site = maxioSettings.Subdomain;
+        }
+        // Per-attempt bound; the whole-call budget lives in MaxioCallRunner.
+        clientOptions.Timeout = TimeSpan.FromSeconds(15);
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        // The SDK client is a singleton with an infinite handler lifetime, so the factory's
+        // handler rotation never applies — recycle pooled connections on a timer instead.
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<MaxioCallRunner>();
+builder.Services.AddScoped<ISubscriptionUserContext, SubscriptionUserContext>();
+builder.Services.AddScoped<MaxioPlanService>();
+builder.Services.AddScoped<MaxioCustomerService>();
+builder.Services.AddScoped<MaxioSubscriptionService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
