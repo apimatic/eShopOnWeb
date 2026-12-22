@@ -8,10 +8,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.ApplicationCore.Maxio;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Services.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -84,6 +86,20 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Maxio Advanced Billing settings: bind the "Maxio" configuration section, falling back to the
+// MAXIO_* environment variables so the same build can run against a different Maxio site and
+// catalog without editing any files. Secret values live in user-secrets (development) or the
+// environment (deployment) — never in this repository.
+MapEnvironmentVariable(builder.Configuration, "Maxio:ApiKey", "MAXIO_API_KEY");
+MapEnvironmentVariable(builder.Configuration, "Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN");
+MapEnvironmentVariable(builder.Configuration, "Maxio:ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY");
+MapEnvironmentVariable(builder.Configuration, "Maxio:BaseUrl", "MAXIO_BASE_URL");
+MapEnvironmentVariable(builder.Configuration, "Maxio:Environment", "MAXIO_ENVIRONMENT");
+
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<IMaxioBillingClient, MaxioBillingClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddScoped<ISubscriptionBillingService, SubscriptionBillingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -177,5 +193,17 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+// Copies an environment variable into configuration when the configuration value is not set,
+// so MAXIO_* variables act as a fallback for the "Maxio" section (user-secrets win in development).
+static void MapEnvironmentVariable(IConfiguration configuration, string configurationKey, string environmentVariableName)
+{
+    if (string.IsNullOrWhiteSpace(configuration[configurationKey]) &&
+        Environment.GetEnvironmentVariable(environmentVariableName) is { } value &&
+        !string.IsNullOrWhiteSpace(value))
+    {
+        configuration[configurationKey] = value;
+    }
+}
 
 public partial class Program { }
