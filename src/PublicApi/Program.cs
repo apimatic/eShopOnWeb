@@ -33,6 +33,13 @@ builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
+// Maxio Advanced Billing integration (recurring subscription plans).
+// Configuration is read from the "Maxio:" section (Maxio:ApiKey, Maxio:Subdomain,
+// Maxio:ProductFamilyHandle, optional Maxio:BaseUrl override), bootstrapped from
+// the MAXIO_API_KEY / MAXIO_SITE_SUBDOMAIN / MAXIO_DEFAULT_PRODUCT_FAMILY
+// environment variables when the section has no value.
+Microsoft.eShopWeb.Infrastructure.Billing.Maxio.MaxioBillingDependencies.ConfigureServices(builder.Configuration, builder.Services);
+
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
         .AddDefaultTokenProviders();
