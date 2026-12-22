@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http.Headers;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -13,11 +14,13 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -51,6 +54,23 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
+// Maxio subscription billing (additive capability — see src/PublicApi/Maxio).
+// Credentials come from user-secrets (local dev) or the MAXIO_* environment variables;
+// an explicitly configured value always wins.
+builder.Configuration.ApplyMaxioEnvironmentVariableOverrides();
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>((serviceProvider, client) =>
+{
+    var maxioOptions = serviceProvider.GetRequiredService<IOptions<MaxioOptions>>().Value;
+    client.BaseAddress = new Uri(maxioOptions.ResolveBaseUrl());
+
+    // Maxio Advanced Billing uses HTTP Basic auth: the API key is the username, "x" the password.
+    var apiKey = maxioOptions.RequireApiKey();
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
+        Convert.ToBase64String(Encoding.ASCII.GetBytes($"{apiKey}:x")));
+});
+builder.Services.AddScoped<SubscriptionService>();
+
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
@@ -67,6 +87,17 @@ builder.Services.AddAuthentication(config =>
         ValidateIssuer = false,
         ValidateAudience = false
     };
+});
+
+// The Identity cookie registration makes the cookie handler the ambient default, so
+// authenticated endpoints must pin the JWT scheme explicitly (same convention as the
+// [Authorize(AuthenticationSchemes = JwtBearer...)] attributes on the controller endpoints).
+const string JWT_AUTH_POLICY = "JwtAuthenticated";
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(JWT_AUTH_POLICY, policy =>
+        policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme)
+              .RequireAuthenticatedUser());
 });
 
 const string CORS_POLICY = "CorsPolicy";

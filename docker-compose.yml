@@ -15,6 +15,13 @@ services:
       dockerfile: src/PublicApi/Dockerfile
     depends_on:
       - "sqlserver"
+    environment:
+      # Maxio subscription billing credentials — injected from the host environment at
+      # deployment time; values are never stored in this repository.
+      - MAXIO_API_KEY=${MAXIO_API_KEY}
+      - MAXIO_SITE_SUBDOMAIN=${MAXIO_SITE_SUBDOMAIN}
+      - MAXIO_DEFAULT_PRODUCT_FAMILY=${MAXIO_DEFAULT_PRODUCT_FAMILY}
+      - MAXIO_ENVIRONMENT=${MAXIO_ENVIRONMENT}
   sqlserver:
     image: mcr.microsoft.com/azure-sql-edge
     ports:
