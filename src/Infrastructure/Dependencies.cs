@@ -1,8 +1,13 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System.Net.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
+using Microsoft.eShopWeb.Infrastructure.Services.Billing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.eShopWeb.Infrastructure;
 
@@ -10,6 +15,8 @@ public static class Dependencies
 {
     public static void ConfigureServices(IConfiguration configuration, IServiceCollection services)
     {
+        ConfigureSubscriptionBilling(configuration, services);
+
         bool useOnlyInMemoryDatabase = false;
         if (configuration["UseOnlyInMemoryDatabase"] != null)
         {
@@ -36,5 +43,21 @@ public static class Dependencies
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
         }
+    }
+
+    /// <summary>
+    /// Registers the Maxio Advanced Billing subscription-billing integration.
+    /// Configuration is optional at registration time (hosts that never resolve
+    /// <see cref="ISubscriptionBillingService"/> are unaffected); missing values
+    /// surface as clear errors when the capability is actually used.
+    /// </summary>
+    private static void ConfigureSubscriptionBilling(IConfiguration configuration, IServiceCollection services)
+    {
+        services.Configure<MaxioOptions>(configuration.GetSection(MaxioOptions.SectionName));
+        services.AddHttpClient(MaxioApiClient.HttpClientName);
+        services.AddTransient(sp => new MaxioApiClient(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(MaxioApiClient.HttpClientName),
+            sp.GetRequiredService<IOptions<MaxioOptions>>()));
+        services.AddScoped<ISubscriptionBillingService, MaxioSubscriptionService>();
     }
 }
