@@ -14,6 +14,11 @@ public class AccountControllerSignIn : IClassFixture<TestApplication>
         {
             AllowAutoRedirect = false
         });
+
+        // These tests assert on final responses with redirects disabled, so target the
+        // server's https endpoint directly — otherwise the 307 from UseHttpsRedirection is
+        // what they observe instead of the controller's response.
+        Client.BaseAddress = factory.GetHttpsAddress() ?? Client.BaseAddress;
     }
 
     public HttpClient Client { get; }

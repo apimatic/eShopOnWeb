@@ -15,6 +15,10 @@ public class OrderIndexOnGet : IClassFixture<TestApplication>
         {
             AllowAutoRedirect = false
         });
+
+        // This test asserts on the final redirect status, so target the server's https
+        // endpoint directly — otherwise the 307 from UseHttpsRedirection is observed.
+        Client.BaseAddress = factory.GetHttpsAddress() ?? Client.BaseAddress;
     }
 
     public HttpClient Client { get; }

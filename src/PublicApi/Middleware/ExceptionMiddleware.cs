@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -39,6 +40,25 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is MaxioApiException maxioException)
+        {
+            // Map upstream billing failures to statuses API consumers can act on. Maxio 401/403
+            // are never propagated as-is: the caller's JWT is fine — it is the upstream
+            // credentials that failed, which is a bad-gateway condition for this API.
+            var statusCode = maxioException.StatusCode switch
+            {
+                404 => (int)HttpStatusCode.NotFound,
+                422 => (int)HttpStatusCode.UnprocessableEntity,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+
+            context.Response.StatusCode = statusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = statusCode,
+                Message = maxioException.Message
             }.ToString());
         }
         else
