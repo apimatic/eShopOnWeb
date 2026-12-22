@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -39,6 +40,22 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is MaxioApiException maxioException)
+        {
+            // Surface Billing API failures without masking them as generic 500s:
+            // upstream 4xx passes through, upstream 5xx becomes 502 Bad Gateway,
+            // and configuration problems keep their 503.
+            var statusCode = maxioException.StatusCode >= (int)HttpStatusCode.InternalServerError
+                ? (int)HttpStatusCode.BadGateway
+                : maxioException.StatusCode;
+
+            context.Response.StatusCode = statusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = statusCode,
+                Message = maxioException.Message
             }.ToString());
         }
         else
