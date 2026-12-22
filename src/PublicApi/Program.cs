@@ -5,13 +5,20 @@ using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
+using System.Net.Http;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.eShopWeb;
+using Microsoft.eShopWeb.ApplicationCore;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -42,6 +49,40 @@ builder.Services.AddScoped(typeof(IReadRepository<>), typeof(EfRepository<>));
 builder.Services.Configure<CatalogSettings>(builder.Configuration);
 var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new CatalogSettings();
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
+
+// Maxio Advanced Billing — recurring-subscription billing (system of record).
+// Bound from the "Maxio" configuration section (keys: Maxio:ApiKey, Maxio:Subdomain,
+// Maxio:ProductFamilyHandle, optional Maxio:BaseUrl). In development the values come from
+// .NET user-secrets (fed from the MAXIO_API_KEY / MAXIO_SITE_SUBDOMAIN /
+// MAXIO_DEFAULT_PRODUCT_FAMILY environment variables); no value is hard-coded here.
+builder.Services.Configure<MaxioSettings>(builder.Configuration.GetSection("Maxio"));
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    // HTTP Basic: the username is the Maxio Chargify API key; the password is the constant "x".
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" };
+    options.Environment = ServerEnvironment.Us;
+    options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        // Optional override: used verbatim as the API base address instead of the derived one.
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    }
+
+    // Per-attempt timeout and retry budget (see maxio-advanced-billing-plan.md §5 row 3):
+    // a retried GET worst case ≈ 2 × 10 s + backoff; POSTs are never resent by the SDK.
+    options.Timeout = TimeSpan.FromSeconds(10);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+})
+// The SDK client is a singleton over its own named HttpClient; recycle pooled connections
+// so DNS changes are eventually picked up.
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+
+builder.Services.AddScoped<IMaxioSubscriptionService, MaxioSubscriptionService>();
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 
@@ -123,6 +164,19 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Credential fail-fast: the SDK treats a blank-but-set credential as configured and would
+// only fail on the first call, so refuse to start when any required Maxio key is missing or
+// blank. The message names the keys and never echoes a value.
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey)
+    || string.IsNullOrWhiteSpace(maxioSettings.Subdomain)
+    || string.IsNullOrWhiteSpace(maxioSettings.ProductFamilyHandle))
+{
+    app.Logger.LogCritical(
+        "Maxio subscription billing is not configured: Maxio:ApiKey, Maxio:Subdomain and Maxio:ProductFamilyHandle must all be set. " +
+        "In development, load them via `dotnet user-secrets` (from the MAXIO_API_KEY / MAXIO_SITE_SUBDOMAIN / MAXIO_DEFAULT_PRODUCT_FAMILY environment variables). Refusing to start.");
+    return;
+}
 
 app.Logger.LogInformation("PublicApi App created...");
 
