@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:\\claude-runs\\t1q4hasaan-none-openrouterqwenqwen435ba3bhigh-008\\repo\\.claude\\hooks\\maxio-process-guard.ps1\""
+          }
+        ]
+      }
+    ]
+  }
+}
