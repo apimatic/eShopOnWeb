@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Net;
 using System.Threading.Tasks;
+using System.Linq;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -32,7 +34,28 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is MaxioApiException maxioException)
+        {
+            // Surface upstream client errors (404 unknown plan, 409 duplicate, 422 rejected) with
+            // their own status codes so callers can react to them; upstream server failures become
+            // 502 Bad Gateway.
+            context.Response.StatusCode = maxioException.IsClientError
+                ? maxioException.StatusCode
+                : (int)HttpStatusCode.BadGateway;
+
+            var message = maxioException.Message;
+            if (maxioException.Errors.Count > 0)
+            {
+                message = $"{message} Maxio errors: {string.Join("; ", maxioException.Errors)}";
+            }
+
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()

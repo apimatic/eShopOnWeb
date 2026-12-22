@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -50,6 +51,14 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio (Advanced Billing) recurring-subscription integration. Configuration is bound from the
+// "Maxio" section (Maxio:ApiKey, Maxio:Subdomain, Maxio:ProductFamilyHandle, optional
+// Maxio:BaseUrl) and supplied via environment variables or user-secrets — never from source
+// control. See Infrastructure/Maxio/MaxioOptions.cs.
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<MaxioClient>();
+builder.Services.AddScoped<IMaxioSubscriptionService, MaxioSubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -125,6 +134,17 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 app.Logger.LogInformation("PublicApi App created...");
+
+var maxioConfiguration = builder.Configuration.GetSection(MaxioOptions.SectionName);
+if (string.IsNullOrWhiteSpace(maxioConfiguration[nameof(MaxioOptions.ApiKey)]) ||
+    (string.IsNullOrWhiteSpace(maxioConfiguration[nameof(MaxioOptions.Subdomain)]) &&
+     string.IsNullOrWhiteSpace(maxioConfiguration[nameof(MaxioOptions.BaseUrl)])))
+{
+    app.Logger.LogWarning(
+        "Maxio billing is not configured. The subscription endpoints (/api/subscription-plans, " +
+        "/api/subscriptions, /api/my-subscriptions) will fail until Maxio:ApiKey and Maxio:Subdomain " +
+        "(or Maxio:BaseUrl) are provided via environment variables or user-secrets.");
+}
 
 app.Logger.LogInformation("Seeding Database...");
 
