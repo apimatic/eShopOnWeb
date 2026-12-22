@@ -12,7 +12,10 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
+using Microsoft.eShopWeb.Infrastructure.Subscriptions;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,6 +88,15 @@ builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
 
+// Maxio subscription billing — additive capability exposed at
+// /api/subscription-plans, /api/subscriptions and /api/my-subscriptions.
+// Credentials come from the "Maxio" configuration section (user secrets in development,
+// MAXIO_* environment variables at runtime); nothing is hard-coded here.
+builder.Configuration.AddMaxioEnvironmentOverrides();
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<IMaxioBillingClient, MaxioBillingClient>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -123,6 +135,14 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+var maxioOptions = builder.Configuration.GetSection(MaxioOptions.SectionName).Get<MaxioOptions>();
+if (maxioOptions is not { IsConfigured: true })
+{
+    app.Logger.LogWarning(
+        "Maxio subscription billing is not configured (needs Maxio:ApiKey plus Maxio:Subdomain or Maxio:BaseUrl). " +
+        "The subscription endpoints will fail until it is configured.");
+}
 
 app.Logger.LogInformation("PublicApi App created...");
 
