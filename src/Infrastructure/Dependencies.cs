@@ -1,8 +1,11 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
+using Microsoft.eShopWeb.Infrastructure.Services.Maxio;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.eShopWeb.Infrastructure;
 
@@ -36,5 +39,20 @@ public static class Dependencies
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
         }
+
+        // Maxio Advanced Billing subscription integration.
+        // Credentials are never stored in the repo: bind them from the "Maxio" configuration
+        // section (user-secrets locally, e.g. Maxio:ApiKey / Maxio:Subdomain /
+        // Maxio:ProductFamilyHandle / Maxio:BaseUrl).
+        services.Configure<MaxioOptions>(configuration.GetSection(MaxioOptions.SectionName));
+
+        services.AddHttpClient<IMaxioBillingClient, MaxioBillingClient>((serviceProvider, client) =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<MaxioOptions>>().Value;
+            client.BaseAddress = options.ResolveBaseUrl();
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+
+        services.AddScoped<IMaxioBillingService, MaxioBillingService>();
     }
 }
