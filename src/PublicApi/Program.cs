@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -25,7 +26,14 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Maxio credentials arrive as environment variables (MAXIO_API_KEY, MAXIO_SITE_SUBDOMAIN,
+// MAXIO_DEFAULT_PRODUCT_FAMILY). The .NET environment-variable provider only maps the
+// SECTION__KEY convention, so translate the provisioned names onto the Maxio: configuration
+// keys the integration binds. Values live in the environment or in user-secrets, never in the repo.
+builder.Configuration.AddMaxioEnvironmentVariables();
+
 builder.Services.AddEndpoints();
+builder.Services.AddMaxio(builder.Configuration);
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
