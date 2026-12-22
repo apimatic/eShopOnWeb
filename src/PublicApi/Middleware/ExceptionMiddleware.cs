@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Subscriptions.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -39,6 +40,23 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is MaxioApiException maxioException)
+        {
+            // Surface Maxio failures with a meaningful status instead of a blanket 500.
+            context.Response.StatusCode = (int)maxioException.StatusCode switch
+            {
+                (int)HttpStatusCode.UnprocessableEntity => StatusCodes.Status422UnprocessableEntity,
+                (int)HttpStatusCode.Conflict => StatusCodes.Status409Conflict,
+                (int)HttpStatusCode.TooManyRequests => StatusCodes.Status429TooManyRequests,
+                var code when code >= 400 && code < 500 => StatusCodes.Status400BadRequest,
+                _ => StatusCodes.Status502BadGateway,
+            };
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = maxioException.Message
             }.ToString());
         }
         else

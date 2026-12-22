@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -13,7 +14,14 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            var client = _application.CreateClient();
+
+            // The app uses UseHttpsRedirection, so the test host 307-redirects every http request
+            // to https. HttpClient strips the Authorization header on that cross-origin redirect,
+            // which makes JWT-protected endpoints return 401. Talk https directly instead.
+            client.BaseAddress = new Uri("https://localhost");
+
+            return client;
         }
     }
 
