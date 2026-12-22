@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc.Testing;
+﻿using System;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Net.Http;
 
@@ -13,7 +14,13 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // Bind to the HTTPS endpoint directly: HTTP requests would be 307-redirected
+            // by UseHttpsRedirection, and .NET strips the Authorization header on
+            // cross-scheme redirects, breaking token-authenticated tests.
+            return _application.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost")
+            });
         }
     }
 
