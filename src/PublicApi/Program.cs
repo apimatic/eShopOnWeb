@@ -33,6 +33,10 @@ builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
+// Maxio Advanced Billing subscription billing (additive capability). Refuses to start when
+// the Maxio: section is missing or blank — see Infrastructure.Maxio.MaxioDependencies.
+Microsoft.eShopWeb.Infrastructure.Maxio.MaxioDependencies.ConfigureServices(builder.Configuration, builder.Services);
+
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
         .AddDefaultTokenProviders();
@@ -50,6 +54,9 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Subscription endpoints resolve the calling user and request cancellation from the ambient context.
+builder.Services.AddHttpContextAccessor();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
