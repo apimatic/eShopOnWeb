@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -13,7 +14,14 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            var client = _application.CreateClient();
+            // The app uses UseHttpsRedirection. When the test client requests over http,
+            // it receives a 307 redirect and HttpClient strips the Authorization header
+            // when following it across schemes, which makes every token-based request
+            // fail with 401. Requesting https directly avoids the redirect (TestServer
+            // accepts any scheme) so bearer tokens reach the endpoints intact.
+            client.BaseAddress = new Uri("https://localhost");
+            return client;
         }
     }
 
