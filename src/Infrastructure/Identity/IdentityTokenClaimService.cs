@@ -27,7 +27,18 @@ public class IdentityTokenClaimService : ITokenClaimsService
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        var claims = new List<Claim>
+        {
+            new Claim(ClaimTypes.Name, userName),
+            // Stable identity for downstream integrations (e.g. mapping the user to their
+            // Maxio customer reference), plus contact details Maxio requires on customers.
+            new Claim(ClaimTypes.NameIdentifier, user.Id),
+        };
+
+        if (!string.IsNullOrEmpty(user.Email))
+        {
+            claims.Add(new Claim(ClaimTypes.Email, user.Email));
+        }
 
         foreach (var role in roles)
         {

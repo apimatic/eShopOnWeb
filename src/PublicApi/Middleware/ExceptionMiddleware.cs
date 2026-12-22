@@ -28,6 +28,11 @@ public class ExceptionMiddleware
         }
     }
 
+    private static int MapMaxioStatus(int maxioStatus)
+    {
+        return maxioStatus is >= 400 and <= 499 ? maxioStatus : (int)HttpStatusCode.BadGateway;
+    }
+
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         context.Response.ContentType = "application/json";
@@ -39,6 +44,26 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is MaxioNotConfiguredException maxioNotConfiguredException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = maxioNotConfiguredException.Message
+            }.ToString());
+        }
+        else if (exception is MaxioApiException maxioApiException)
+        {
+            // Surface Maxio's own status for client errors; treat upstream auth/server failures
+            // and parse failures as gateway problems for our caller.
+            context.Response.StatusCode = MapMaxioStatus(maxioApiException.StatusCode);
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = maxioApiException.Message
             }.ToString());
         }
         else

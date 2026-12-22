@@ -9,6 +9,7 @@ using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Billing;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
@@ -42,6 +43,13 @@ builder.Services.AddScoped(typeof(IReadRepository<>), typeof(EfRepository<>));
 builder.Services.Configure<CatalogSettings>(builder.Configuration);
 var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new CatalogSettings();
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
+
+// Maxio (Advanced Billing) subscription billing. Credentials and site identifiers are supplied
+// through configuration (user secrets / environment); nothing is hard-coded here.
+builder.Services.Configure<MaxioSettings>(builder.Configuration.GetSection(MaxioSettings.ConfigSectionName));
+builder.Services.AddHttpClient<MaxioBillingClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddScoped<IMaxioBillingClient>(sp => sp.GetRequiredService<MaxioBillingClient>());
+builder.Services.AddScoped<ISubscriptionSignupService, MaxioSubscriptionSignupService>();
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 
@@ -174,6 +182,17 @@ app.UseSwaggerUI(c =>
 
 app.MapControllers();
 app.MapEndpoints();
+
+var maxioStartupSettings = builder.Configuration.GetSection(MaxioSettings.ConfigSectionName).Get<MaxioSettings>();
+if (maxioStartupSettings is null || !maxioStartupSettings.IsConfigured || string.IsNullOrWhiteSpace(maxioStartupSettings.ProductFamilyHandle))
+{
+    app.Logger.LogWarning(
+        "Maxio subscription billing is not fully configured (requires {ApiKey}, {Subdomain} or {BaseUrl}, and {FamilyHandle}). Subscription endpoints will respond 503 until it is.",
+        nameof(MaxioSettings.ApiKey),
+        nameof(MaxioSettings.Subdomain),
+        nameof(MaxioSettings.BaseUrl),
+        nameof(MaxioSettings.ProductFamilyHandle));
+}
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
