@@ -44,6 +44,19 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (Maxio Advanced Billing)
+
+In addition to the one-time Catalog → Basket → Order commerce flow, this sample includes an
+**additive, parallel** recurring-subscription capability backed by
+[Maxio Advanced Billing](https://www.maxio.com/) as the billing system of record. Shoppers can
+browse subscription plans, subscribe to one, and see it reflected in their account, via JWT-authenticated
+endpoints on the `PublicApi` project (`GET /api/subscription-plans`, `POST /api/subscriptions`,
+`GET /api/my-subscriptions`).
+
+See [docs/maxio-subscriptions.md](docs/maxio-subscriptions.md) for the architecture, the Maxio
+configuration keys (`Maxio:ApiKey`, `Maxio:Subdomain`, `Maxio:ProductFamilyHandle`,
+`Maxio:BaseUrl`), and a step-by-step verification guide.
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
