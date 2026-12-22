@@ -41,6 +41,21 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is MaxioSubscriptionException maxioException)
+        {
+            // A provider 4xx the caller can act on passes through; provider credential/quota
+            // faults and transport failures (already flagged 5xx at the service boundary) become
+            // 502 — the caller did nothing wrong and cannot fix them.
+            var statusCode = maxioException.StatusCode is 400 or 404 or 409 or 422
+                ? maxioException.StatusCode.Value
+                : (int)HttpStatusCode.BadGateway;
+            context.Response.StatusCode = statusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = statusCode,
+                Message = maxioException.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;

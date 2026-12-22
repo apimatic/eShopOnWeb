@@ -1,17 +1,23 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
+using Microsoft.eShopWeb.ApplicationCore.Exceptions;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Services;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -84,6 +90,64 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// --- Maxio Advanced Billing: recurring-subscription billing (additive to the one-time flow) ---
+// Bound from the "Maxio" section (user-secrets in development; environment variables or the
+// deployment's secret store elsewhere). No credential value is hard-coded anywhere.
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+
+// Credential fail-fast: refuse to boot on a missing/blank credential rather than discovering
+// it as an AuthSchemeException on the first call. Password "x" is the documented constant for
+// Maxio Basic auth — only the API key part is secret.
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey))
+{
+    throw new InvalidOperationException(
+        "'Maxio:ApiKey' is not configured. Set it via user-secrets, environment variables or your secret store before starting the app.");
+}
+
+if (string.IsNullOrWhiteSpace(maxioSettings.Subdomain) && string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+{
+    throw new InvalidOperationException(
+        "Either 'Maxio:Subdomain' or 'Maxio:BaseUrl' must be configured. Set them via user-secrets, environment variables or your secret store before starting the app.");
+}
+
+builder.Services.Configure<MaxioSettings>(builder.Configuration.GetSection("Maxio"));
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        // Per-attempt timeout. The whole-call budget (the sum of the SDK calls one endpoint
+        // operation makes) is enforced in MaxioSubscriptionService; default retries (GET-only
+        // resends on retryable statuses) are kept — the scope's POST writes are never resent.
+        options.Timeout = TimeSpan.FromSeconds(30);
+
+        // HTTP Basic: the username is the Maxio Chargify API key, the password is "x".
+        options.BasicAuth = new BasicAuthCredentials
+        {
+            Username = maxioSettings.ApiKey,
+            Password = "x"
+        };
+
+        if (!string.IsNullOrWhiteSpace(maxioSettings.Subdomain))
+        {
+            options.Server.Production.Us.Site = maxioSettings.Subdomain;
+        }
+
+        // Optional verbatim API base override — used as-is instead of the subdomain-derived URL.
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        }
+    })
+    // The SDK client is a singleton over a single named HttpClient: recycle pooled connections
+    // on a timer so a DNS change is eventually picked up.
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+
+// Registered here (not in Infrastructure/Dependencies.ConfigureServices, which the Web host
+// also calls) so the storefront is never forced to carry Maxio configuration.
+builder.Services.AddScoped<IMaxioSubscriptionService, MaxioSubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -159,6 +223,8 @@ app.UseHttpsRedirection();
 app.UseRouting();
 
 app.UseCors(CORS_POLICY);
+
+app.UseAuthentication();
 
 app.UseAuthorization();
 
