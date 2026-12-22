@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints.Maxio;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +52,13 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio subscription billing (recurring plans). Credentials come from the
+// "Maxio" configuration section — user-secrets in Development, or environment
+// variables (Maxio__ApiKey, Maxio__Subdomain, ...) — never from appsettings.
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.ConfigurationSectionName));
+builder.Services.AddHttpClient<IMaxioClient, MaxioClient>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -125,6 +134,17 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 app.Logger.LogInformation("PublicApi App created...");
+
+var maxioOptions = builder.Configuration.GetSection(MaxioOptions.ConfigurationSectionName).Get<MaxioOptions>();
+if (maxioOptions is null ||
+    string.IsNullOrWhiteSpace(maxioOptions.ApiKey) ||
+    (string.IsNullOrWhiteSpace(maxioOptions.BaseUrl) && string.IsNullOrWhiteSpace(maxioOptions.Subdomain)))
+{
+    app.Logger.LogWarning(
+        "Maxio subscription billing is not configured ('{Section}:ApiKey' and/or '{Section}:Subdomain' are missing). " +
+        "The subscription endpoints will return errors until it is configured.",
+        MaxioOptions.ConfigurationSectionName, MaxioOptions.ConfigurationSectionName);
+}
 
 app.Logger.LogInformation("Seeding Database...");
 
