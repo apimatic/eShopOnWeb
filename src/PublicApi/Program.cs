@@ -33,6 +33,12 @@ builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
+// Maxio Advanced Billing subscription billing (additive capability). Fails fast at startup when
+// the "Maxio" configuration section is incomplete — the values come from the environment
+// (MAXIO_API_KEY, MAXIO_SITE_SUBDOMAIN, MAXIO_DEFAULT_PRODUCT_FAMILY, MAXIO_ENVIRONMENT) or
+// .NET user-secrets in development; they never live in the repository.
+Microsoft.eShopWeb.Infrastructure.MaxioDependencies.ConfigureServices(builder.Configuration, builder.Services);
+
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
         .AddDefaultTokenProviders();
