@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -13,7 +14,14 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // Request over https directly: the app's UseHttpsRedirection 307-redirects
+            // http requests to https, and HttpClient strips the Authorization header
+            // when a redirect changes scheme — which made every token-authenticated
+            // test request arrive unauthenticated (401).
+            return _application.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost")
+            });
         }
     }
 
