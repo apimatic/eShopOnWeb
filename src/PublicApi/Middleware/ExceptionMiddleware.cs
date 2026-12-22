@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -39,6 +40,24 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is MaxioApiException maxioApiException)
+        {
+            // Safety net: subscription endpoints translate MaxioApiException to
+            // proper results themselves; this keeps any leaked Maxio failure
+            // meaningful instead of a generic 500.
+            context.Response.StatusCode = maxioApiException.StatusCode switch
+            {
+                (int)HttpStatusCode.NotFound => (int)HttpStatusCode.NotFound,
+                (int)HttpStatusCode.UnprocessableEntity => (int)HttpStatusCode.BadRequest,
+                (int)HttpStatusCode.BadRequest => (int)HttpStatusCode.BadRequest,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = string.Join(" ", maxioApiException.Errors)
             }.ToString());
         }
         else

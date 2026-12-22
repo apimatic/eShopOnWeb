@@ -15,6 +15,7 @@ using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,14 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Map the MAXIO_* environment variables onto the Maxio: configuration section as a
+// lowest-priority fallback (MAXIO_API_KEY -> Maxio:ApiKey, etc.), so the app also
+// runs where user-secrets are unavailable. Explicit configuration (user-secrets,
+// appsettings, Maxio__-prefixed environment variables) always wins.
+ApplyMaxioEnvironmentFallback(builder.Configuration);
+
+builder.Services.AddHttpContextAccessor();
 
 builder.Services.AddEndpoints();
 
@@ -177,5 +186,31 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void ApplyMaxioEnvironmentFallback(IConfiguration configuration)
+{
+    var fallback = new Dictionary<string, string?>();
+
+    void Map(string environmentVariableName, string configurationKey)
+    {
+        var value = Environment.GetEnvironmentVariable(environmentVariableName);
+        if (!string.IsNullOrEmpty(value) && configuration[configurationKey] is null)
+        {
+            fallback[configurationKey] = value;
+        }
+    }
+
+    Map("MAXIO_API_KEY", "Maxio:ApiKey");
+    Map("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain");
+    Map("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle");
+    Map("MAXIO_ENVIRONMENT", "Maxio:Environment");
+    Map("MAXIO_BASE_URL", "Maxio:BaseUrl");
+
+    if (fallback.Count > 0)
+    {
+        // Inserted at index 0 so it is the lowest-priority configuration source.
+        ((ConfigurationManager)configuration).Sources.Insert(0, new MemoryConfigurationSource { InitialData = fallback });
+    }
+}
 
 public partial class Program { }
