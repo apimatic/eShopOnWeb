@@ -20,7 +20,11 @@ public class ProgramTest
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
     {
-        _application = new WebApplicationFactory<Program>();
-
+        // Bind http-only: when the test server also binds an https port on a different
+        // port number, UseHttpsRedirection issues a 307 and .NET's HttpClient strips the
+        // Authorization header on redirects to a different authority (port), making every
+        // token-authenticated test fail with a spurious 401.
+        _application = new WebApplicationFactory<Program>()
+            .WithWebHostBuilder(builder => builder.UseSetting("urls", "http://localhost:0"));
     }
 }
