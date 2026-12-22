@@ -1,6 +1,8 @@
-﻿using Microsoft.AspNetCore.Hosting;
+﻿using System.Collections.Generic;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.PublicApi.AuthEndpoints;
@@ -16,6 +18,19 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+
+        // Placeholder Maxio settings so the subscription capability's startup validation
+        // passes in tests. These are not real credentials and no test calls Maxio; the
+        // values never come from (or enter) any secret store.
+        builder.ConfigureAppConfiguration((_, config) =>
+        {
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Maxio:ApiKey"] = "test-only-placeholder-not-a-real-key",
+                ["Maxio:Subdomain"] = "test-site",
+                ["Maxio:ProductFamilyHandle"] = "test-family",
+            });
+        });
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>

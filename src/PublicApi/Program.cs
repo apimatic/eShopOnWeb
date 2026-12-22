@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -12,7 +13,11 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,11 +50,70 @@ builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 
+// --- Maxio Advanced Billing: subscription capability (additive, parallel to the
+// --- one-time catalog/basket/order flow). Credentials bind from the Maxio: section
+// --- (environment configuration and .NET user-secrets); no value is hard-coded.
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+
+// Fail fast: refuse to start when a required setting is missing or blank, instead of
+// discovering it as an AuthSchemeException on the first Maxio call in production.
+MaxioSettings.ValidateOrThrow(maxioSettings);
+builder.Services.AddSingleton(maxioSettings);
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    // MAXIO_ENVIRONMENT=US matches the SDK default; set explicitly, not by omission.
+    options.Environment = ServerEnvironment.Us;
+
+    // HTTP Basic: the username is a Maxio Chargify API key, the password is "x".
+    // Set in code so the value wins over the SDK's own environment fallbacks.
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey!,
+        Password = "x",
+    };
+
+    // All in-scope operations resolve through server group Production; the Us node's
+    // {site} template variable is the configured subdomain. Maxio:BaseUrl, when set,
+    // replaces the derived URL verbatim.
+    options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    }
+
+    // Per-attempt timeout. POST writes are not in the SDK's default IdempotentMethods,
+    // so each write makes exactly one attempt; GET reads can take up to 4. The total
+    // budget for a whole call chain lives in SdkCallBudget (service layer).
+    options.Timeout = TimeSpan.FromSeconds(15);
+
+    // PII (email, name) rides in CreateCustomer bodies: request bodies are never logged.
+    // LoggerFactory is deliberately left unset — AddMaxioAdvancedBillingClient fills it
+    // from the container (ServiceCollectionExtensions: `?? sp.GetService<ILoggerFactory>()`),
+    // so the SDK's MAXIO_ADVANCED_BILLING_LOG environment variable can never arm body
+    // logging without a code change.
+    options.Logging = options.Logging with { LogRequestBody = false };
+})
+// The SDK client is a singleton over its own named HttpClient: recycle pooled connections
+// on a timer so a DNS change or provider failover is eventually picked up.
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+
+builder.Services.AddScoped<ISubscriptionPlanService, SubscriptionPlanService>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// The subscription endpoints read the caller's identity and the request's abort token
+// from the ambient HttpContext (the MinimalApi.Endpoint IEndpoint contract fixes
+// HandleAsync's signature, so per-request context cannot travel as parameters).
+builder.Services.AddHttpContextAccessor();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
