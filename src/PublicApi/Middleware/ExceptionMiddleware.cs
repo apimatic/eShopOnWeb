@@ -41,6 +41,32 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is MaxioApiException maxioException)
+        {
+            // Translate Maxio Billing API failures: validation errors (422) and duplicate
+            // submissions (409) pass through; auth failures and upstream problems surface as
+            // 502 Bad Gateway because they reflect our Maxio configuration/site, not the caller.
+            context.Response.StatusCode = maxioException.StatusCode switch
+            {
+                422 => (int)HttpStatusCode.UnprocessableEntity,
+                409 => (int)HttpStatusCode.Conflict,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = maxioException.Message
+            }.ToString());
+        }
+        else if (exception is UnauthorizedAccessException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.Unauthorized;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = exception.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
