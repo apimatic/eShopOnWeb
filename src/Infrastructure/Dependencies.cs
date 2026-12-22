@@ -20,9 +20,12 @@ public static class Dependencies
         {
             services.AddDbContext<CatalogContext>(c =>
                c.UseInMemoryDatabase("Catalog"));
-         
+
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseInMemoryDatabase("Identity"));
+
+            services.AddDbContext<SubscriptionContext>(c =>
+                c.UseInMemoryDatabase("Subscriptions"));
         }
         else
         {
@@ -35,6 +38,13 @@ public static class Dependencies
             // Add Identity DbContext
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
+
+            // Maxio subscription duplicate-prevention claims; falls back to the Identity
+            // database when no dedicated SubscriptionConnection is configured. A migration
+            // for SubscriptionContext must exist before deploying against SQL Server.
+            services.AddDbContext<SubscriptionContext>(c =>
+                c.UseSqlServer(configuration.GetConnectionString("SubscriptionConnection")
+                    ?? configuration.GetConnectionString("IdentityConnection")));
         }
     }
 }

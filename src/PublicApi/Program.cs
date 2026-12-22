@@ -14,6 +14,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +88,64 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Maxio Advanced Billing — recurring-subscription billing (additive capability)
+// Bindings come from the "Maxio:" configuration section (user-secrets / environment /
+// secret store). No credential value is hard-coded here.
+// ─────────────────────────────────────────────────────────────────────────────
+builder.Services.AddHttpContextAccessor();
+
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+
+// Fail fast at startup: a missing or BLANK credential member is a deployment fault that must
+// stop the host here, not surface as an AuthSchemeException on the first call in production.
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey))
+{
+    throw new InvalidOperationException(
+        "Maxio:ApiKey is not configured. Set it via user-secrets, environment variables or your secret store before starting the app.");
+}
+if (string.IsNullOrWhiteSpace(maxioSettings.ProductFamilyHandle))
+{
+    throw new InvalidOperationException(
+        "Maxio:ProductFamilyHandle is not configured. Set it via user-secrets, environment variables or your secret store before starting the app.");
+}
+if (string.IsNullOrWhiteSpace(maxioSettings.Subdomain) && string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+{
+    throw new InvalidOperationException(
+        "Maxio:Subdomain (or the Maxio:BaseUrl override) is not configured. Set one via user-secrets, environment variables or your secret store before starting the app.");
+}
+
+builder.Services.AddSingleton(maxioSettings);
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.Environment = ServerEnvironment.Us;
+    // Per-attempt bound for this interactive request path (the SDK default of 100s is too long).
+    options.Timeout = TimeSpan.FromSeconds(30);
+    // HTTP Basic: the username is the Maxio API key; the password is the documented constant "x".
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey,
+        Password = "x"
+    };
+
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        // Maxio:BaseUrl is an optional override: used verbatim instead of the derived address.
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    }
+    else
+    {
+        options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    }
+})
+// The SDK client is a singleton: recycle pooled connections so a DNS/failover change is picked up.
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddScoped<MaxioSubscriptionService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

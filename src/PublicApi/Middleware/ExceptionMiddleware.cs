@@ -41,6 +41,18 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is MaxioProviderException maxioProviderException)
+        {
+            // The Maxio integration boundary maps provider failures to caller-safe statuses:
+            // the provider's rejection of the caller's request keeps its 4xx; credential,
+            // transport and provider-side failures are 5xx.
+            context.Response.StatusCode = maxioProviderException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = maxioProviderException.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
