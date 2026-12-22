@@ -1,4 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.Infrastructure.Billing.Maxio;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.Extensions.Configuration;
@@ -10,6 +12,8 @@ public static class Dependencies
 {
     public static void ConfigureServices(IConfiguration configuration, IServiceCollection services)
     {
+        ConfigureSubscriptionBilling(configuration, services);
+
         bool useOnlyInMemoryDatabase = false;
         if (configuration["UseOnlyInMemoryDatabase"] != null)
         {
@@ -36,5 +40,19 @@ public static class Dependencies
             services.AddDbContext<AppIdentityDbContext>(options =>
                 options.UseSqlServer(configuration.GetConnectionString("IdentityConnection")));
         }
+    }
+
+    /// <summary>
+    /// Registers the Maxio (Advanced Billing) subscription capability. Settings are bound
+    /// from the "Maxio" configuration section (Maxio:ApiKey, Maxio:Subdomain,
+    /// Maxio:ProductFamilyHandle, optional Maxio:BaseUrl) — no values are hard-coded.
+    /// Hosts that never resolve <see cref="ISubscriptionBillingService"/> are unaffected
+    /// by missing configuration.
+    /// </summary>
+    private static void ConfigureSubscriptionBilling(IConfiguration configuration, IServiceCollection services)
+    {
+        services.Configure<MaxioOptions>(configuration.GetSection(MaxioOptions.CONFIG_NAME));
+        services.AddHttpClient<MaxioClient>();
+        services.AddScoped<ISubscriptionBillingService, MaxioSubscriptionBillingService>();
     }
 }
