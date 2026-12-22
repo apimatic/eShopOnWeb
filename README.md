@@ -9,6 +9,17 @@ Sample ASP.NET Core reference application, powered by Microsoft, demonstrating a
 
 A list of Frequently Asked Questions about this repository can be found [here](https://github.com/dotnet-architecture/eShopOnWeb/wiki/Frequently-Asked-Questions).
 
+## Subscription Billing (Maxio)
+
+This fork adds **recurring-subscription billing** alongside the existing one-time
+commerce flow, with [Maxio Advanced Billing](https://www.maxio.com/) as the billing
+system of record. Logged-in shoppers can browse plans (`GET /api/subscription-plans`),
+subscribe idempotently (`POST /api/subscriptions`), and see their subscriptions in
+their account (`GET /api/my-subscriptions`) — all on the PublicApi project, built
+strictly against the Maxio OpenAPI specification in [`maxio-spec/`](maxio-spec).
+See [`docs/maxio-subscriptions.md`](docs/maxio-subscriptions.md) for the architecture,
+configuration, and a step-by-step verification guide.
+
 ## Overview Video
 
 [Steve "ardalis" Smith](https://twitter.com/ardalis) recorded [a live stream providing an overview of the eShopOnWeb reference app](https://www.youtube.com/watch?v=vRZ8ucGac8M&ab_channel=Ardalis) in October 2020. 

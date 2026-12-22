@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http.Headers;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -12,6 +13,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -50,6 +52,62 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// --- Maxio subscription billing ---------------------------------------------
+// Settings bind from the "Maxio" configuration section (appsettings.json /
+// .NET user-secrets). The MAXIO_* environment variables are mapped onto the
+// same keys here so the app also runs where only environment variables are
+// provided; when both are present, the environment variable wins.
+var maxioEnvironmentOverrides = new List<KeyValuePair<string, string?>>();
+
+void MapMaxioEnvironmentVariable(string environmentVariableName, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariableName);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioEnvironmentOverrides.Add(new KeyValuePair<string, string?>($"Maxio:{configurationKey}", value));
+    }
+}
+
+MapMaxioEnvironmentVariable("MAXIO_API_KEY", "ApiKey");
+MapMaxioEnvironmentVariable("MAXIO_SITE_SUBDOMAIN", "Subdomain");
+MapMaxioEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY", "ProductFamilyHandle");
+
+// MAXIO_ENVIRONMENT selects the server template from the Maxio OpenAPI
+// specification when no explicit Maxio:BaseUrl override is configured:
+//   US (default) → https://{site}.chargify.com
+//   EU           → https://{site}.ebilling.maxio.com
+var maxioEnvironment = Environment.GetEnvironmentVariable("MAXIO_ENVIRONMENT");
+if (string.IsNullOrWhiteSpace(builder.Configuration["Maxio:BaseUrl"]) &&
+    string.Equals(maxioEnvironment, "EU", StringComparison.OrdinalIgnoreCase) &&
+    !string.IsNullOrWhiteSpace(builder.Configuration["Maxio:Subdomain"]))
+{
+    maxioEnvironmentOverrides.Add(new KeyValuePair<string, string?>(
+        "Maxio:BaseUrl",
+        $"https://{builder.Configuration["Maxio:Subdomain"]}.ebilling.maxio.com"));
+}
+
+if (maxioEnvironmentOverrides.Count > 0)
+{
+    builder.Configuration.AddInMemoryCollection(maxioEnvironmentOverrides);
+}
+
+var maxioOptions = builder.Configuration.GetSection(MaxioOptions.SectionName).Get<MaxioOptions>() ?? new MaxioOptions();
+builder.Services.AddSingleton(maxioOptions);
+builder.Services.AddHttpClient<MaxioGateway>((serviceProvider, client) =>
+{
+    client.BaseAddress = maxioOptions.ResolveBaseAddress();
+
+    // Spec security scheme: HTTP Basic where the username is the Maxio API key
+    // and the password is "x".
+    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+        "Basic",
+        Convert.ToBase64String(Encoding.ASCII.GetBytes($"{maxioOptions.ApiKey}:x")));
+
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddTransient<IMaxioGateway>(serviceProvider => serviceProvider.GetRequiredService<MaxioGateway>());
+builder.Services.AddScoped<ISubscriptionBillingService, MaxioBillingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
