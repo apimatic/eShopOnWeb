@@ -17,16 +17,26 @@ public class AppIdentityDbContextSeed
 
         await roleManager.CreateAsync(new IdentityRole(BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS));
 
-        var defaultUser = new ApplicationUser { UserName = "demouser@microsoft.com", Email = "demouser@microsoft.com" };
-        await userManager.CreateAsync(defaultUser, AuthorizationConstants.DEFAULT_PASSWORD);
-
-        string adminUserName = "admin@microsoft.com";
-        var adminUser = new ApplicationUser { UserName = adminUserName, Email = adminUserName };
-        await userManager.CreateAsync(adminUser, AuthorizationConstants.DEFAULT_PASSWORD);
-        adminUser = await userManager.FindByNameAsync(adminUserName);
-        if (adminUser != null)
+        await EnsureUserAsync("demouser@microsoft.com", "85568acb-014c-49be-a3ba-e52340f5cd90");
+        var adminUser = await EnsureUserAsync("admin@microsoft.com", "59e87c27-d342-49c5-b843-b2795404519f");
+        if (adminUser != null && !await userManager.IsInRoleAsync(adminUser, BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS))
         {
             await userManager.AddToRoleAsync(adminUser, BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS);
+        }
+
+        async Task<ApplicationUser?> EnsureUserAsync(string email, string sampleId)
+        {
+            var existing = await userManager.FindByNameAsync(email);
+            if (existing != null)
+                return existing;
+
+            var user = new ApplicationUser { UserName = email, Email = email };
+            // Keep sample accounts linked to the same external customers across in-memory restarts.
+            if (identityDbContext.Database.IsInMemory())
+                user.Id = sampleId;
+
+            await userManager.CreateAsync(user, AuthorizationConstants.DEFAULT_PASSWORD);
+            return await userManager.FindByNameAsync(email);
         }
     }
 }
