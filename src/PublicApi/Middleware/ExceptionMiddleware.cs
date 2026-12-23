@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -21,6 +22,14 @@ public class ExceptionMiddleware
         try
         {
             await _next(httpContext);
+        }
+        catch (MaxioException ex) when (!httpContext.Response.HasStarted)
+        {
+            await Results.Problem(statusCode: ex.StatusCode, detail: ex.Message).ExecuteAsync(httpContext);
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The client disconnected while the API was processing its request.
         }
         catch (Exception ex)
         {

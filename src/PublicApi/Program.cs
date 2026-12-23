@@ -1,5 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +18,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -28,7 +33,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
-builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.test.json"), optional: true);
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -43,7 +48,6 @@ builder.Services.Configure<CatalogSettings>(builder.Configuration);
 var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new CatalogSettings();
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
-builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -51,7 +55,21 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var signingKeySetting = builder.Configuration["Authentication:PublicApiSigningKey"];
+var signingKeyBytes = string.IsNullOrEmpty(signingKeySetting)
+    ? RandomNumberGenerator.GetBytes(32)
+    : Convert.FromBase64String(signingKeySetting);
+var legacyKeyBytes = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+if (signingKeyBytes.Length < 32 || signingKeyBytes.AsSpan().SequenceEqual(legacyKeyBytes))
+{
+    throw new InvalidOperationException("Authentication:PublicApiSigningKey must be a separate base64-encoded key of at least 32 bytes.");
+}
+
+var publicApiKey = new SymmetricSecurityKey(signingKeyBytes) { KeyId = "public-api" };
+var legacyKey = new SymmetricSecurityKey(legacyKeyBytes);
+builder.Services.AddScoped<ITokenClaimsService>(services =>
+    new IdentityTokenClaimService(services.GetRequiredService<UserManager<ApplicationUser>>(), publicApiKey));
+
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,11 +81,40 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        // The storefront still issues tokens with the sample key for existing catalog clients.
+        IssuerSigningKey = legacyKey,
+        IssuerSigningKeys = new[] { publicApiKey },
+        ValidateIssuer = false,
+        ValidateAudience = false
+    };
+})
+.AddJwtBearer(SubscriptionEndpoints.BearerScheme, config =>
+{
+    config.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = publicApiKey,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
         ValidateIssuer = false,
         ValidateAudience = false
     };
 });
+
+builder.Services.AddAuthorization(options =>
+    options.AddPolicy(SubscriptionEndpoints.AuthorizationPolicy, policy => policy
+        .AddAuthenticationSchemes(SubscriptionEndpoints.BearerScheme)
+        .RequireAuthenticatedUser()
+        .RequireClaim(ClaimTypes.NameIdentifier)));
+
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection("Maxio"));
+builder.Services.AddHttpClient<MaxioClient>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false
+    })
+    .RemoveAllLoggers();
+builder.Services.AddScoped(services => new SubscriptionBilling(services.GetRequiredService<MaxioClient>()));
 
 const string CORS_POLICY = "CorsPolicy";
 builder.Services.AddCors(options =>
@@ -160,6 +207,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
