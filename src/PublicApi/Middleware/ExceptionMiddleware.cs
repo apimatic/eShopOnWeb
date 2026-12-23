@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -21,6 +22,23 @@ public class ExceptionMiddleware
         try
         {
             await _next(httpContext);
+        }
+        catch (BillingException exception)
+        {
+            var (status, title) = exception.Error switch
+            {
+                BillingError.UnknownPlan => (404, "Plan is not available."),
+                BillingError.Rejected => (422, "Billing could not accept this enrollment."),
+                BillingError.Conflict => (409, "Enrollment is pending confirmation. Check your subscriptions."),
+                BillingError.Unavailable => (503, "Subscription billing is unavailable."),
+                BillingError.Timeout => (504, "Subscription billing timed out. Check your subscriptions."),
+                _ => (502, "Unexpected response from subscription billing.")
+            };
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(httpContext);
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The caller disconnected.
         }
         catch (Exception ex)
         {

@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -84,6 +85,23 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+builder.Services.AddOptions<MaxioOptions>()
+    .Bind(builder.Configuration.GetSection("Maxio"))
+    .PostConfigure<IConfiguration>((options, config) =>
+    {
+        options.ApiKey ??= config["MAXIO_API_KEY"];
+        options.Subdomain ??= config["MAXIO_SITE_SUBDOMAIN"];
+        options.ProductFamilyHandle ??= config["MAXIO_DEFAULT_PRODUCT_FAMILY"];
+    });
+builder.Services.AddHttpClient<MaxioClient>()
+    .RemoveAllLoggers() // Request URLs contain customer references. Log only operation and status.
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false
+    });
+builder.Services.AddScoped<ISubscriptionBilling, MaxioBilling>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
