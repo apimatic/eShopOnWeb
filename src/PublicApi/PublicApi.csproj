@@ -6,6 +6,7 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
     <Nullable>enable</Nullable>
+    <MaxioSdkRoot Condition="'$(MaxioSdkRoot)' == ''">$(CODEX_HOME)/plugins/cache/bench-maxio-plugin-arms/maxio-advanced-billing/0.1.0/sdk/dotnet</MaxioSdkRoot>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="$(MaxioSdkRoot)/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj" />
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
   </ItemGroup>

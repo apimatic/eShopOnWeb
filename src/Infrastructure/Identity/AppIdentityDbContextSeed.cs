@@ -17,16 +17,25 @@ public class AppIdentityDbContextSeed
 
         await roleManager.CreateAsync(new IdentityRole(BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS));
 
-        var defaultUser = new ApplicationUser { UserName = "demouser@microsoft.com", Email = "demouser@microsoft.com" };
-        await userManager.CreateAsync(defaultUser, AuthorizationConstants.DEFAULT_PASSWORD);
-
-        string adminUserName = "admin@microsoft.com";
-        var adminUser = new ApplicationUser { UserName = adminUserName, Email = adminUserName };
-        await userManager.CreateAsync(adminUser, AuthorizationConstants.DEFAULT_PASSWORD);
-        adminUser = await userManager.FindByNameAsync(adminUserName);
+        await SeedUserAsync("demouser@microsoft.com", "b7578ff2-1009-4e9a-ae8f-07523c26dc1f");
+        var adminUser = await SeedUserAsync("admin@microsoft.com", "1b040839-10ed-4a37-935b-7481e3fc0314");
         if (adminUser != null)
         {
             await userManager.AddToRoleAsync(adminUser, BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS);
+        }
+
+        async Task<ApplicationUser?> SeedUserAsync(string email, string demoId)
+        {
+            var existing = await userManager.FindByNameAsync(email);
+            if (existing != null)
+                return existing;
+
+            var user = new ApplicationUser { UserName = email, Email = email };
+            // Recreating the demo database should still identify the same sandbox shoppers.
+            if (identityDbContext.Database.IsInMemory())
+                user.Id = demoId;
+            var result = await userManager.CreateAsync(user, AuthorizationConstants.DEFAULT_PASSWORD);
+            return result.Succeeded ? user : null;
         }
     }
 }
