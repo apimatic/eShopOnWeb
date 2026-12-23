@@ -32,7 +32,15 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is SubscriptionPlanNotFoundException)
+        {
+            await WriteErrorAsync(context, HttpStatusCode.NotFound, exception.Message);
+        }
+        else if (exception is BillingException billingException)
+        {
+            await WriteErrorAsync(context, StatusFor(billingException.Failure), billingException.Message);
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -50,5 +58,22 @@ public class ExceptionMiddleware
                 Message = exception.Message
             }.ToString());
         }
+    }
+
+    private static HttpStatusCode StatusFor(BillingFailure failure) => failure switch
+    {
+        BillingFailure.Rejected => HttpStatusCode.UnprocessableEntity,
+        BillingFailure.NotConfigured or BillingFailure.Unavailable => HttpStatusCode.ServiceUnavailable,
+        _ => HttpStatusCode.BadGateway
+    };
+
+    private static Task WriteErrorAsync(HttpContext context, HttpStatusCode status, string message)
+    {
+        context.Response.StatusCode = (int)status;
+        return context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
