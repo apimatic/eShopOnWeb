@@ -9,6 +9,9 @@ namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
+    // Hint for clients (and well-behaved retry policies) on billing outages.
+    private const string BillingRetryAfterSeconds = "5";
+
     private readonly RequestDelegate _next;
 
     public ExceptionMiddleware(RequestDelegate next)
@@ -24,7 +27,7 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -39,6 +42,32 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is SubscriptionPlanNotFoundException or BillingRequestRejectedException
+                 or BillingUnavailableException or BadHttpRequestException)
+        {
+            context.Response.StatusCode = exception switch
+            {
+                SubscriptionPlanNotFoundException => (int)HttpStatusCode.NotFound,
+                BillingRequestRejectedException => (int)HttpStatusCode.UnprocessableEntity,
+                BadHttpRequestException badRequest => badRequest.StatusCode,
+                _ => (int)HttpStatusCode.ServiceUnavailable
+            };
+
+            if (exception is BillingUnavailableException and not BillingNotConfiguredException)
+            {
+                context.Response.Headers.RetryAfter = BillingRetryAfterSeconds;
+            }
+
+            // The billing exception types carry messages written for API callers. The framework's
+            // own binding failures describe handler internals, so those get a neutral message.
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = exception is BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest }
+                    ? "The request body is missing or is not valid JSON."
+                    : exception.Message
             }.ToString());
         }
         else
