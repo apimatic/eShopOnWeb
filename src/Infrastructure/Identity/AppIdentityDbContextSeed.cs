@@ -15,18 +15,29 @@ public class AppIdentityDbContextSeed
             identityDbContext.Database.Migrate();
         }
 
-        await roleManager.CreateAsync(new IdentityRole(BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS));
+        var adminRole = BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS;
+        if (!await roleManager.RoleExistsAsync(adminRole))
+            await roleManager.CreateAsync(new IdentityRole(adminRole));
 
-        var defaultUser = new ApplicationUser { UserName = "demouser@microsoft.com", Email = "demouser@microsoft.com" };
-        await userManager.CreateAsync(defaultUser, AuthorizationConstants.DEFAULT_PASSWORD);
+        await SeedUserAsync("demouser@microsoft.com", "8c8bf93c-a408-4e01-a26b-7bf4f23e97dc");
+        var adminUser = await SeedUserAsync("admin@microsoft.com", "e9db8d9a-4da5-47ca-a6ef-b3dbf47eda30");
+        if (adminUser != null && !await userManager.IsInRoleAsync(adminUser, adminRole))
+            await userManager.AddToRoleAsync(adminUser, adminRole);
 
-        string adminUserName = "admin@microsoft.com";
-        var adminUser = new ApplicationUser { UserName = adminUserName, Email = adminUserName };
-        await userManager.CreateAsync(adminUser, AuthorizationConstants.DEFAULT_PASSWORD);
-        adminUser = await userManager.FindByNameAsync(adminUserName);
-        if (adminUser != null)
+        async Task<ApplicationUser?> SeedUserAsync(string email, string demoId)
         {
-            await userManager.AddToRoleAsync(adminUser, BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS);
+            var existing = await userManager.FindByNameAsync(email);
+            if (existing != null)
+                return existing;
+
+            var user = new ApplicationUser { UserName = email, Email = email };
+            // Retain demo billing references across in-memory restarts. Persistent
+            // Identity stores continue to generate their own IDs.
+            if (identityDbContext.Database.IsInMemory())
+                user.Id = demoId;
+
+            var result = await userManager.CreateAsync(user, AuthorizationConstants.DEFAULT_PASSWORD);
+            return result.Succeeded ? user : null;
         }
     }
 }
