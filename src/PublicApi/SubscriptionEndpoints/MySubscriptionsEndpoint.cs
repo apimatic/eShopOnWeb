@@ -1,0 +1,40 @@
+using System.Threading;
+using System.Threading.Tasks;
+using Ardalis.ApiEndpoints;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.eShopWeb.Infrastructure.Identity;
+using Swashbuckle.AspNetCore.Annotations;
+
+namespace Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
+
+[Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+public sealed class MySubscriptionsEndpoint : EndpointBaseAsync
+    .WithoutRequest
+    .WithActionResult<ListSubscriptionsResponse>
+{
+    private readonly ISubscriptionBilling _billing;
+    private readonly UserManager<ApplicationUser> _users;
+
+    public MySubscriptionsEndpoint(ISubscriptionBilling billing, UserManager<ApplicationUser> users)
+    {
+        _billing = billing;
+        _users = users;
+    }
+
+    [HttpGet("api/my-subscriptions")]
+    [SwaggerOperation(Summary = "List subscriptions for the signed-in shopper",
+        OperationId = "subscriptions.mine", Tags = new[] { "SubscriptionEndpoints" })]
+    public override async Task<ActionResult<ListSubscriptionsResponse>> HandleAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var shopper = await _users.GetUserAsync(User);
+        if (shopper == null)
+            return Unauthorized();
+
+        return new ListSubscriptionsResponse { Subscriptions = await _billing.ListAsync(shopper.Id, cancellationToken) };
+    }
+}
