@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -13,7 +14,12 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // Call the in-memory server over https: the API redirects http when it knows an https
+            // port (e.g. from ASPNETCORE_URLS), and the Authorization header does not survive a redirect.
+            return _application.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost")
+            });
         }
     }
 
