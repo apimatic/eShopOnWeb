@@ -13,7 +13,11 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // Redirects from HTTP strip the test client's Authorization header.
+            return _application.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new System.Uri("https://localhost")
+            });
         }
     }
 

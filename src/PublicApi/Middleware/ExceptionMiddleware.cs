@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -21,6 +22,21 @@ public class ExceptionMiddleware
         try
         {
             await _next(httpContext);
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (MaxioException ex)
+        {
+            var (status, title) = ex.Failure switch
+            {
+                BillingFailure.Rejected => (422, "The billing provider declined enrollment."),
+                BillingFailure.Unavailable => (503, "Subscription billing is temporarily unavailable."),
+                BillingFailure.Timeout => (504, "The billing provider timed out."),
+                _ => (502, "Unexpected response from the billing provider.")
+            };
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(httpContext);
         }
         catch (Exception ex)
         {
