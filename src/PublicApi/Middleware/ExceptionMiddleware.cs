@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
@@ -32,23 +33,29 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        var (status, message) = exception switch
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
+            DuplicateException => (HttpStatusCode.Conflict, exception.Message),
+            // Unreadable request bodies and parameters; otherwise these surface as 500 in Development.
+            BadHttpRequestException badRequest => ((HttpStatusCode)badRequest.StatusCode, exception.Message),
+            SubscriptionPlanNotFoundException => (HttpStatusCode.NotFound, exception.Message),
+            BillingRejectedException => (HttpStatusCode.UnprocessableEntity, exception.Message),
+            BillingNotConfiguredException => (HttpStatusCode.ServiceUnavailable, exception.Message),
+            BillingUnavailableException { RetryAfter: not null } => (HttpStatusCode.ServiceUnavailable, exception.Message),
+            BillingUnavailableException => (HttpStatusCode.BadGateway, exception.Message),
+            _ => (HttpStatusCode.InternalServerError, exception.Message)
+        };
+
+        if (exception is BillingUnavailableException { RetryAfter: { } retryAfter })
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
+            context.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
         }
+
+        context.Response.StatusCode = (int)status;
+        await context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
