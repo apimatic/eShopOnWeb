@@ -6,18 +6,22 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
+using Microsoft.eShopWeb.ApplicationCore.Billing;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Billing.Maxio;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -44,6 +48,12 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+// Recurring subscriptions, billed through Maxio Advanced Billing ("Maxio" configuration section).
+builder.Services.AddMaxioBilling(builder.Configuration);
+builder.Services.AddSingleton<KeyedAsyncLock>();
+builder.Services.AddScoped<ISubscriptionService, SubscriptionService>();
+builder.Services.AddScoped<CurrentSubscriberProvider>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -125,6 +135,19 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 app.Logger.LogInformation("PublicApi App created...");
+
+try
+{
+    var maxioOptions = app.Services.GetRequiredService<IOptionsMonitor<MaxioOptions>>().CurrentValue;
+    app.Logger.LogInformation("Subscription billing enabled: Maxio at {MaxioBaseUrl}, product family '{ProductFamilyHandle}'.",
+        maxioOptions.ResolveBaseUrl(), maxioOptions.ProductFamilyHandle);
+}
+catch (OptionsValidationException ex)
+{
+    // Not fatal: everything but the subscription endpoints works without Maxio.
+    app.Logger.LogWarning("Subscription billing is not configured; the subscription endpoints will answer 503. {Failures}",
+        string.Join(" ", ex.Failures));
+}
 
 app.Logger.LogInformation("Seeding Database...");
 
