@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.PublicApi.AuthEndpoints;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -16,6 +17,15 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+
+        // PublicApi refuses to start without its Maxio settings. These are placeholders, not credentials:
+        // no test in this project calls the billing provider.
+        builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Maxio:ApiKey"] = "functional-tests-placeholder",
+            ["Maxio:ProductFamilyHandle"] = "functional-tests-family",
+            ["Maxio:BaseUrl"] = "https://maxio.invalid"
+        }));
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>
