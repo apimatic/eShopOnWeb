@@ -5,6 +5,7 @@ using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
@@ -14,6 +15,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -43,7 +45,7 @@ builder.Services.Configure<CatalogSettings>(builder.Configuration);
 var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new CatalogSettings();
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
-builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddScoped<ITokenClaimsService, ApiTokenClaimsService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -51,10 +53,19 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var signingKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(signingKey) && builder.Environment.IsDevelopment())
+    signingKey = AuthorizationConstants.JWT_SECRET_KEY; // Demo-only compatibility.
+if (string.IsNullOrWhiteSpace(signingKey) || Encoding.UTF8.GetByteCount(signingKey) < 32 ||
+    (!builder.Environment.IsDevelopment() && signingKey == AuthorizationConstants.JWT_SECRET_KEY))
+    throw new InvalidOperationException("Configure a unique Jwt:Key of at least 32 UTF-8 bytes outside development.");
+builder.Services.AddSingleton(new ApiSigningKey(signingKey));
+var key = Encoding.UTF8.GetBytes(signingKey);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(config =>
 {
@@ -84,6 +95,19 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+var maxioEnvironment = new Dictionary<string, string?>();
+foreach (var mapping in new[] {
+    (Environment: "MAXIO_API_KEY", Setting: "Maxio:ApiKey"),
+    (Environment: "MAXIO_SITE_SUBDOMAIN", Setting: "Maxio:Subdomain"),
+    (Environment: "MAXIO_DEFAULT_PRODUCT_FAMILY", Setting: "Maxio:ProductFamilyHandle") })
+{
+    var value = Environment.GetEnvironmentVariable(mapping.Environment);
+    if (!string.IsNullOrEmpty(value)) maxioEnvironment[mapping.Setting] = value;
+}
+builder.Configuration.AddInMemoryCollection(maxioEnvironment);
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection("Maxio"));
+builder.Services.AddHttpClient<MaxioClient>();
+builder.Services.AddSingleton<EnrollmentGate>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -139,11 +163,15 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        if (app.Environment.IsDevelopment())
+            await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        else if (identityContext.Database.IsSqlServer())
+            await identityContext.Database.MigrateAsync();
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "An error occurred seeding the DB.");
+        if (!app.Environment.IsDevelopment()) throw;
     }
 }
 
@@ -160,6 +188,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -174,6 +203,7 @@ app.UseSwaggerUI(c =>
 
 app.MapControllers();
 app.MapEndpoints();
+new SubscriptionEndpoints().AddRoute(app);
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
