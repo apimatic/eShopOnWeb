@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -26,6 +27,34 @@ using MinimalApi.Endpoint.Extensions;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
+builder.Services.AddHttpContextAccessor();
+
+var maxioBaseUrl = builder.Configuration["Maxio:BaseUrl"];
+if (string.IsNullOrWhiteSpace(maxioBaseUrl))
+{
+    var subdomain = builder.Configuration["Maxio:Subdomain"];
+    var environment = builder.Configuration["MAXIO_ENVIRONMENT"] ?? "US";
+    if (!string.IsNullOrWhiteSpace(subdomain))
+    {
+        maxioBaseUrl = environment.ToUpperInvariant() switch
+        {
+            "US" => $"https://{subdomain}.chargify.com",
+            "EU" => $"https://{subdomain}.ebilling.maxio.com",
+            _ => throw new InvalidOperationException("MAXIO_ENVIRONMENT must match a server environment in the Maxio OpenAPI specification.")
+        };
+        builder.Configuration["Maxio:BaseUrl"] = maxioBaseUrl;
+    }
+}
+
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection("Maxio"));
+builder.Services.PostConfigure<MaxioOptions>(options =>
+{
+    options.RequireSandbox = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
+});
+builder.Services.AddHttpClient<ISubscriptionBillingService, MaxioBillingService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
