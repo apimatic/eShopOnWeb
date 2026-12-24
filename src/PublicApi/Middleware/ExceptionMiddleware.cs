@@ -22,6 +22,11 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (BadHttpRequestException ex)
+        {
+            httpContext.Response.StatusCode = ex.StatusCode;
+            await httpContext.Response.WriteAsJsonAsync(new { message = "Invalid request." });
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        
