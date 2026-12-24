@@ -1,0 +1,16 @@
+using System;
+
+namespace Microsoft.eShopWeb.ApplicationCore.Exceptions;
+
+public enum BillingFailure
+{
+    PlanNotFound,
+    Rejected,
+    Unavailable,
+    InvalidResponse
+}
+
+public sealed class BillingException(BillingFailure failure) : Exception
+{
+    public BillingFailure Failure { get; } = failure;
+}
