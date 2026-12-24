@@ -13,7 +13,8 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // An HTTP-to-HTTPS redirect would strip the bearer header.
+            return _application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new System.Uri("https://localhost") });
         }
     }
 
