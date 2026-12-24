@@ -32,7 +32,18 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is BillingException billing)
+        {
+            var (status, title) = billing.Failure switch
+            {
+                BillingFailure.UnknownPlan => (404, "Subscription plan not available."),
+                BillingFailure.Rejected => (422, "Enrollment was declined by the billing provider."),
+                BillingFailure.InvalidResponse => (502, "Invalid response from the billing provider."),
+                _ => (503, "Subscription billing is unavailable.")
+            };
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(context);
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()

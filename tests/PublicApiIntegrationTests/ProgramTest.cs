@@ -9,13 +9,10 @@ public class ProgramTest
 {
     private static WebApplicationFactory<Program> _application = new();
 
-    public static HttpClient NewClient
-    {
-        get
-        {
-            return _application.CreateClient();
-        }
-    }
+    // Start on HTTPS so a redirect cannot strip the bearer header.
+    public static WebApplicationFactoryClientOptions HttpsOptions => new() { BaseAddress = new System.Uri("https://localhost") };
+
+    public static HttpClient NewClient => _application.CreateClient(HttpsOptions);
 
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
