@@ -44,6 +44,32 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (PublicApi)
+
+This JWT-only flow uses Maxio Advanced Billing independently of basket checkout. For local development use a **test site** with Relationship Invoicing. Cardless enrollment uses `remittance`: Maxio issues invoices, not automatic card charges.
+
+With the sandbox environment variables available, import the settings once from PowerShell at the repo root (skip if already provisioned):
+
+```powershell
+@{
+  'Maxio:ApiKey' = $env:MAXIO_API_KEY
+  'Maxio:Subdomain' = $env:MAXIO_SITE_SUBDOMAIN
+  'Maxio:ProductFamilyHandle' = $env:MAXIO_DEFAULT_PRODUCT_FAMILY
+} | ConvertTo-Json | dotnet user-secrets set --project src/PublicApi
+```
+
+The default API host is `https://{subdomain}.chargify.com`. For another region or a local test server, set `Maxio:BaseUrl` to the complete API base URL (HTTPS, or HTTP on loopback); this overrides subdomain derivation. `MAXIO_ENVIRONMENT` is not a separate .NET setting. Never put secrets in tracked configuration.
+
+1. Run `$env:UseOnlyInMemoryDatabase='true'; dotnet run --project src/PublicApi --launch-profile PublicApi` and open `/swagger` on its HTTPS address.
+2. `POST /api/authenticate` with the demo user's `username` and `password`. In **Authorize**, enter `Bearer ` followed by the returned `token` (not a storefront cookie).
+3. `GET /api/subscription-plans` lists eligible products in the configured family. Choose a `productHandle`.
+4. `POST /api/subscriptions` with `{"productHandle":"<selected handle>"}`. Expect `201` on creation and `200` with the same subscription ID on replay. A different handle is a separate enrollment, not an upgrade. Canceled subscriptions are not reactivated by replay.
+5. `GET /api/my-subscriptions` reads the shopper's records from Maxio. Prices are integer cents in the indicated currency. `nextBillingDate` is Maxio's `next_assessment_at` and can be null.
+
+The JWT's Identity user ID determines the Maxio customer reference. Use persistent Identity storage for stable IDs: restarting with the in-memory provider creates **new users** and does not remove old sandbox subscriptions. Run `dotnet test tests/PublicApiIntegrationTests` for offline tests using a substitute HTTP handler.
+
+Contract references: [authentication](https://developers.maxio.com/http/getting-started/authentication), [family products](https://github.com/maxio-com/ab-dotnet-sdk/blob/main/doc/controllers/product-families.md), [customers](https://github.com/maxio-com/ab-dotnet-sdk/blob/main/doc/controllers/customers.md), [subscriptions](https://github.com/maxio-com/ab-dotnet-sdk/blob/main/doc/controllers/subscriptions.md), [site currency](https://github.com/maxio-com/ab-dotnet-sdk/blob/main/doc/models/site.md).
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
