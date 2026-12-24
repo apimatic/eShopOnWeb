@@ -32,7 +32,17 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is BadHttpRequestException badRequest)
+        {
+            // Minimal API body binding can fail before an endpoint filter is reached.
+            context.Response.StatusCode = badRequest.StatusCode;
+            await context.Response.WriteAsJsonAsync(new ErrorDetails
+            {
+                StatusCode = badRequest.StatusCode,
+                Message = "Invalid request."
+            });
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()

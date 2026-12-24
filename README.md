@@ -9,6 +9,10 @@ Sample ASP.NET Core reference application, powered by Microsoft, demonstrating a
 
 A list of Frequently Asked Questions about this repository can be found [here](https://github.com/dotnet-architecture/eShopOnWeb/wiki/Frequently-Asked-Questions).
 
+## Subscription billing
+
+See [Maxio subscriptions in PublicApi](src/PublicApi/Subscriptions.md) for sandbox configuration, the authenticated subscribe flow and verification steps. Subscriptions are independent of basket checkout.
+
 ## Overview Video
 
 [Steve "ardalis" Smith](https://twitter.com/ardalis) recorded [a live stream providing an overview of the eShopOnWeb reference app](https://www.youtube.com/watch?v=vRZ8ucGac8M&ab_channel=Ardalis) in October 2020. 
