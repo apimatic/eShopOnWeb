@@ -22,6 +22,24 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (BadHttpRequestException ex)
+        {
+            // Minimal API binding failures throw in Development instead of setting the response status.
+            await Results.Problem(statusCode: ex.StatusCode, title: "Invalid request.").ExecuteAsync(httpContext);
+        }
+        catch (BillingException ex)
+        {
+            var (status, message) = ex.Failure switch
+            {
+                BillingFailure.UnknownPlan => (400, "Choose an available subscription plan."),
+                BillingFailure.Conflict => (409, "Enrollment is not yet confirmed. Check your subscriptions before retrying."),
+                BillingFailure.Rejected => (422, "The billing service declined enrollment."),
+                BillingFailure.Unavailable => (503, "Billing is temporarily unavailable."),
+                BillingFailure.Timeout => (504, "Billing timed out. Check your subscriptions before retrying."),
+                _ => (502, "Could not confirm the billing service response.")
+            };
+            await Results.Problem(statusCode: status, title: message).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        
