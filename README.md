@@ -102,6 +102,29 @@ To use the sample with a persistent database, you will need to run its Entity Fr
 
 You can also run the samples in Docker (see below).
 
+### Recurring subscriptions (PublicApi only)
+
+This flow bills by **recurring Maxio invoice** (`remittance`), not automatic card charge. An active subscription does not mean the invoice is paid. It is separate from the basket and order checkout.
+
+1. Use a Maxio Advanced Billing **test site** with an existing product family and cardless plans. PublicApi reads `Maxio:ApiKey`, `Maxio:Subdomain` and `Maxio:ProductFamilyHandle` (fallbacks: `MAXIO_API_KEY`, `MAXIO_SITE_SUBDOMAIN`, `MAXIO_DEFAULT_PRODUCT_FAMILY`). For development, import the supplied variables from PowerShell at the repository root:
+
+   ```powershell
+   @{
+     'Maxio:ApiKey' = $env:MAXIO_API_KEY
+     'Maxio:Subdomain' = $env:MAXIO_SITE_SUBDOMAIN
+     'Maxio:ProductFamilyHandle' = $env:MAXIO_DEFAULT_PRODUCT_FAMILY
+   } | ConvertTo-Json | dotnet user-secrets set --project src/PublicApi
+   ```
+
+   `Maxio:BaseUrl` is optional. It replaces the subdomain-derived API base, including any path prefix. Only use a trusted destination: it receives the API key. The site determines test vs. live billing. No Maxio settings are needed for the existing commerce endpoints.
+2. In PowerShell, set `$env:UseOnlyInMemoryDatabase = 'true'` and run `dotnet run --project src/PublicApi --launch-profile PublicApi`. Open `/swagger` at the printed HTTPS address. Use `POST /api/authenticate` with the sample `demouser@microsoft.com` / `Pass@word1`. In **Authorize**, enter `Bearer ` followed by the returned token. Use a fresh token; billing uses the Identity user ID claim, not email or a customer ID from the request.
+3. `GET /api/subscription-plans` lists eligible products from the configured family with price in cents, currency and billing interval. Copy a `handle` into `POST /api/subscriptions` as `{ "productHandle": "<handle>" }`. Expect `201` with the subscription, state and next billing date. Repeat the same request: expect `200`, `created: false` and the same subscription ID. A different handle is a separate enrollment, not a plan switch.
+4. `GET /api/my-subscriptions` reads the shopper's current subscriptions in that family from Maxio. The account is empty before first signup. Maxio references associate one customer per Identity user ID and one enrollment per user/plan, including on retries after a lost response. Existing subscriptions are returned as-is, not reactivated. Restarting with in-memory Identity creates new user IDs; it does **not** clear the sandbox. Use persistent Identity for durable accounts.
+
+Missing or invalid tokens return `401`; malformed requests `400`; unavailable plans `404`; rejected enrollment `422`; upstream errors `502`/`503`. After an uncertain outcome, check the account or retry with the same handle. Run `dotnet test tests/PublicApiIntegrationTests` for offline HTTP-contract tests.
+
+Maxio references: [product families](https://github.com/maxio-com/ab-dotnet-sdk/blob/main/doc/controllers/product-families.md), [customer references and subscriptions](https://github.com/maxio-com/ab-dotnet-sdk/blob/main/doc/controllers/customers.md), [signup fields](https://github.com/maxio-com/ab-dotnet-sdk/blob/main/doc/models/create-subscription.md), [subscription pricing and dates](https://github.com/maxio-com/ab-dotnet-sdk/blob/main/doc/models/subscription.md), [remittance billing](https://docs.maxio.com/getting-started/quick-start-guides/new-user-signups/create-subscriptions-inside-advanced-billing).
+
 ### Configuring the sample to use SQL Server
 
 1. By default, the project uses a real database. If you want an in memory database, you can add in the `appsettings.json` file in the Web folder
