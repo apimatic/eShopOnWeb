@@ -1,4 +1,5 @@
-﻿using Microsoft.eShopWeb.FunctionalTests.Web;
+﻿using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.eShopWeb.FunctionalTests.Web;
 using Xunit;
 
 namespace Microsoft.eShopWeb.FunctionalTests.WebRazorPages;
@@ -8,7 +9,10 @@ public class HomePageOnGet : IClassFixture<TestApplication>
 {
     public HomePageOnGet(TestApplication factory)
     {
-        Client = factory.CreateClient();
+        Client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new System.Uri("https://localhost")
+        });
     }
 
     public HttpClient Client { get; }

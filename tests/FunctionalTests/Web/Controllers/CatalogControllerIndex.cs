@@ -1,5 +1,6 @@
 ﻿using System.Net.Http;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace Microsoft.eShopWeb.FunctionalTests.Web.Controllers;
@@ -9,7 +10,10 @@ public class CatalogControllerIndex : IClassFixture<TestApplication>
 {
     public CatalogControllerIndex(TestApplication factory)
     {
-        Client = factory.CreateClient();
+        Client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new System.Uri("https://localhost")
+        });
     }
 
     public HttpClient Client { get; }

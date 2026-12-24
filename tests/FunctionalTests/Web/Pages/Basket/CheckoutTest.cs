@@ -10,7 +10,8 @@ public class CheckoutTest : IClassFixture<TestApplication>
     {
         Client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
-            AllowAutoRedirect = true
+            AllowAutoRedirect = true,
+            BaseAddress = new System.Uri("https://localhost")
         });
     }
 

@@ -41,6 +41,30 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = billingException.Kind switch
+            {
+                BillingFailureKind.PlanNotFound => (int)HttpStatusCode.NotFound,
+                BillingFailureKind.InProgress => (int)HttpStatusCode.Conflict,
+                BillingFailureKind.Validation => billingException.ProviderStatusCode is >= 400 and < 500
+                    ? billingException.ProviderStatusCode.Value
+                    : (int)HttpStatusCode.BadRequest,
+                BillingFailureKind.Timeout => (int)HttpStatusCode.GatewayTimeout,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+
+            if (billingException.Kind == BillingFailureKind.InProgress)
+            {
+                context.Response.Headers["Retry-After"] = "1";
+            }
+
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
