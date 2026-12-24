@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -31,7 +32,28 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+// Maxio settings come from the Maxio:* configuration section. In development
+// the values are loaded into user-secrets; the environment variables below are
+// also honoured so the same build can run against another site/catalog.
+builder.Configuration.AddUserSecrets<Program>(optional: true);
+var maxioEnvironment = new Dictionary<string, string?>();
+MapEnvironmentVariable("MAXIO_API_KEY", "Maxio:ApiKey");
+MapEnvironmentVariable("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain");
+MapEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle");
+MapEnvironmentVariable("MAXIO_BASE_URL", "Maxio:BaseUrl");
+builder.Configuration.AddInMemoryCollection(maxioEnvironment);
+
+void MapEnvironmentVariable(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (!string.IsNullOrWhiteSpace(value))
+    {
+        maxioEnvironment[configurationKey] = value;
+    }
+}
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
+builder.Services.AddMaxioBilling(builder.Configuration);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
