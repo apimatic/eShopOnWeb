@@ -13,9 +13,13 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            return CreateHttpsClient(_application);
         }
     }
+
+    // Avoid dropping the Authorization header in an HTTP-to-HTTPS redirect.
+    internal static HttpClient CreateHttpsClient(WebApplicationFactory<Program> app) =>
+        app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new System.Uri("https://localhost") });
 
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
