@@ -9,13 +9,11 @@ public class ProgramTest
 {
     private static WebApplicationFactory<Program> _application = new();
 
-    public static HttpClient NewClient
-    {
-        get
-        {
-            return _application.CreateClient();
-        }
-    }
+    public static HttpClient NewClient => CreateClient(_application);
+
+    // An HTTP-to-HTTPS redirect would strip the Authorization header in TestServer.
+    public static HttpClient CreateClient(WebApplicationFactory<Program> app) =>
+        app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new System.Uri("https://localhost") });
 
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
