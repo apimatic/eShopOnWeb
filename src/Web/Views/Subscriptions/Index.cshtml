@@ -1,0 +1,84 @@
+@using Microsoft.eShopWeb.ApplicationCore.Interfaces
+@model Microsoft.eShopWeb.Web.Controllers.SubscriptionsViewModel
+@{
+    ViewData["Title"] = "My subscriptions";
+    string Price(SubscriptionPlan plan, string? currency = null)
+    {
+        var period = plan.Interval == 1 ? plan.IntervalUnit : $"{plan.Interval} {plan.IntervalUnit}s";
+        return $"{plan.PriceInCents / 100m:N2} {currency ?? "(site currency)"} / {period}";
+    }
+}
+<main class="container esh-orders">
+    <h1>My subscriptions</h1>
+    @if (TempData["Enrollment"] is string notice)
+    {
+        <p role="status" class="alert alert-info">@notice</p>
+    }
+    @if (Model == null)
+    {
+        <p role="alert" class="alert alert-warning">Subscriptions are unavailable. <a asp-action="Index">Try again</a></p>
+    }
+    else
+    {
+        @if (Model.Account.IsPending)
+        {
+            <p role="status">A billing request is being confirmed. <a asp-action="Index">Refresh status</a></p>
+        }
+        else if (!Model.Account.Subscriptions.Any())
+        {
+            <p>You have no subscriptions yet.</p>
+        }
+        @foreach (var subscription in Model.Account.Subscriptions)
+        {
+            <article class="well">
+                <h3>@subscription.Plan.Name <span class="label label-default">@subscription.State</span></h3>
+                <p>@Price(subscription.Plan, subscription.Currency)</p>
+                @if (subscription.NextBillingDate is { } date)
+                {
+                    <p>Next billing date: <time datetime="@date.ToString("O")">@date.ToString("dd MMM yyyy")</time></p>
+                }
+                else if (subscription.CurrentPeriodEndsAt is { } end)
+                {
+                    <p>Current period ends: @end.ToString("dd MMM yyyy")</p>
+                }
+                else
+                {
+                    <p>No next billing date available.</p>
+                }
+            </article>
+        }
+        <h2>Available plans</h2>
+        @if (Model.Catalog.IsTruncated)
+        {
+            <p role="alert">Only part of the catalog is available. Enrollment is paused.</p>
+        }
+        else if (!Model.Catalog.Plans.Any())
+        {
+            <p>No plans are currently available.</p>
+        }
+        else
+        {
+            <p>Plans renew automatically and are billed by invoice, separately from your orders.</p>
+        }
+        <div class="row">
+            @foreach (var plan in Model.Catalog.Plans)
+            {
+                var enrolled = Model.Account.Subscriptions.Any(s => s.Plan.ProductHandle == plan.ProductHandle);
+                <div class="col-sm-6">
+                    <section class="panel panel-default">
+                        <div class="panel-body">
+                            <h3>@plan.Name</h3>
+                            <p>@Price(plan)</p>
+                            <form asp-action="Subscribe" method="post" onsubmit="this.querySelector('button').disabled = true">
+                                <input type="hidden" name="productHandle" value="@plan.ProductHandle" />
+                                <button type="submit" class="btn btn-primary" disabled="@(enrolled || Model.Account.IsPending || Model.Catalog.IsTruncated)">
+                                    @(enrolled ? "Already on account" : "Subscribe")
+                                </button>
+                            </form>
+                        </div>
+                    </section>
+                </div>
+            }
+        </div>
+    }
+</main>
