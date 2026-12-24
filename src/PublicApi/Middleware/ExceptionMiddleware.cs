@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Billing;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -22,9 +23,24 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (MaxioException ex)
+        {
+            var (status, title) = ex.Failure switch
+            {
+                MaxioFailure.UnknownPlan => (404, "Subscription plan not available."),
+                MaxioFailure.Conflict => (409, "Enrollment is not confirmed. Check your subscriptions before retrying."),
+                MaxioFailure.Rejected => (422, "Billing could not accept this enrollment."),
+                MaxioFailure.Configuration => (503, "Subscription billing is not configured."),
+                MaxioFailure.RateLimited => (503, "Billing is busy. Try again later."),
+                MaxioFailure.Timeout => (504, "Billing timed out. Check your subscriptions before retrying."),
+                _ => (502, "Unable to confirm billing information.")
+            };
+            if (ex.Failure == MaxioFailure.RateLimited) httpContext.Response.Headers.RetryAfter = "120";
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
