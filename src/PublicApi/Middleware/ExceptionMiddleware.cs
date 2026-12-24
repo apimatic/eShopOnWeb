@@ -32,7 +32,22 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is BillingException billing)
+        {
+            context.Response.StatusCode = billing.Failure switch
+            {
+                BillingFailure.Rejected => StatusCodes.Status422UnprocessableEntity,
+                BillingFailure.Timeout => StatusCodes.Status504GatewayTimeout,
+                BillingFailure.InvalidResponse => StatusCodes.Status502BadGateway,
+                _ => StatusCodes.Status503ServiceUnavailable
+            };
+            await context.Response.WriteAsync(new ErrorDetails
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billing.Message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
