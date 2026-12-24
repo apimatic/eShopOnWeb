@@ -9,13 +9,15 @@ public class ProgramTest
 {
     private static WebApplicationFactory<Program> _application = new();
 
-    public static HttpClient NewClient
-    {
-        get
+    // An HTTP-to-HTTPS redirect strips the bearer header before the request reaches the endpoint.
+    internal static HttpClient CreateClient(WebApplicationFactory<Program> host) =>
+        host.CreateClient(new WebApplicationFactoryClientOptions
         {
-            return _application.CreateClient();
-        }
-    }
+            BaseAddress = new System.Uri("https://localhost"),
+            AllowAutoRedirect = false
+        });
+
+    public static HttpClient NewClient => CreateClient(_application);
 
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)

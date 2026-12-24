@@ -22,9 +22,21 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (BillingException ex)
+        {
+            var (status, title) = ex.Failure switch
+            {
+                BillingFailure.UnknownPlan => (404, "Plan not available."),
+                BillingFailure.Rejected => (422, "Billing request rejected. Check your account and plan."),
+                BillingFailure.Conflict => (409, "Enrollment not yet confirmed. Check your subscriptions before retrying."),
+                BillingFailure.Unavailable => (503, "Billing temporarily unavailable. Please try again later."),
+                _ => (502, "Could not confirm the response from the billing service.")
+            };
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
