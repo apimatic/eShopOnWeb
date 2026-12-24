@@ -9,6 +9,7 @@ using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Billing;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
@@ -84,6 +85,24 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+var maxio = builder.Configuration.GetSection("Maxio");
+builder.Services.Configure<MaxioOptions>(maxio);
+builder.Services.PostConfigure<MaxioOptions>(options =>
+{
+    options.ApiKey ??= builder.Configuration["MAXIO_API_KEY"];
+    options.Subdomain ??= builder.Configuration["MAXIO_SITE_SUBDOMAIN"];
+    options.ProductFamilyHandle ??= builder.Configuration["MAXIO_DEFAULT_PRODUCT_FAMILY"];
+});
+builder.Services.AddSingleton<MaxioConcurrency>();
+builder.Services.AddHttpClient<MaxioClient>()
+    .RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false
+    });
+builder.Services.AddScoped<ISubscriptionBilling, MaxioSubscriptionBilling>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
