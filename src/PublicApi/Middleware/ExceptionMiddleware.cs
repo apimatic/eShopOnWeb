@@ -22,9 +22,25 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The caller disconnected; do not attempt to write an error response.
+        }
+        catch (BillingException ex)
+        {
+            var status = ex.Error switch
+            {
+                BillingError.UnknownPlan => StatusCodes.Status400BadRequest,
+                BillingError.Rejected => StatusCodes.Status422UnprocessableEntity,
+                BillingError.Unavailable => StatusCodes.Status503ServiceUnavailable,
+                BillingError.Timeout => StatusCodes.Status504GatewayTimeout,
+                _ => StatusCodes.Status502BadGateway
+            };
+            await Results.Problem(title: ex.Message, statusCode: status).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
