@@ -6,6 +6,7 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
     <Nullable>enable</Nullable>
+    <MaxioSdkRoot Condition="'$(MaxioSdkRoot)' == ''">$(MSBuildThisFileDirectory)../../../marketplace/plugins/maxio-advanced-billing/sdk/dotnet</MaxioSdkRoot>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,8 +33,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="PublicApiIntegrationTests" />
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <ProjectReference Include="$(MaxioSdkRoot)/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj" />
   </ItemGroup>
 
 

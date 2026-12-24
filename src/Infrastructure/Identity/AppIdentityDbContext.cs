@@ -11,11 +11,17 @@ public class AppIdentityDbContext : IdentityDbContext<ApplicationUser>
     {
     }
 
+    public DbSet<BillingClaim> BillingClaims => Set<BillingClaim>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
-        // Customize the ASP.NET Identity model and override the defaults if needed.
-        // For example, you can rename the ASP.NET Identity table names and more.
-        // Add your customizations after calling base.OnModelCreating(builder);
+        var claim = builder.Entity<BillingClaim>();
+        claim.HasKey(c => c.Reference);
+        claim.Property(c => c.Reference).HasMaxLength(64);
+        claim.Property(c => c.Site).HasMaxLength(64);
+        claim.Property(c => c.ProviderId).IsConcurrencyToken();
+        claim.Property(c => c.CheckAfter).IsConcurrencyToken();
+        claim.HasIndex(c => new { c.Site, c.ProviderId, c.CheckAfter });
     }
 }

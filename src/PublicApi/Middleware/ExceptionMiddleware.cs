@@ -22,6 +22,11 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (BadHttpRequestException ex)
+        {
+            // Minimal API binding errors can throw before the handler in Development.
+            await Results.Problem("Invalid request.", statusCode: ex.StatusCode).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        

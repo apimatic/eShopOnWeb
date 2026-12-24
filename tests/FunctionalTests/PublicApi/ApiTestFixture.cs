@@ -16,6 +16,10 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+        builder.ConfigureWebHost(web => web
+            .UseSetting("Maxio:ApiKey", "offline-test")
+            .UseSetting("Maxio:BaseUrl", "https://billing.invalid")
+            .UseSetting("Maxio:ProductFamilyHandle", "test-family"));
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>
