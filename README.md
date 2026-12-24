@@ -143,6 +143,30 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+### Subscription billing (PublicApi only)
+
+Subscription signup uses Maxio Advanced Billing independently of Basket and Order. Use a **sandbox** site. Supply `Maxio:ApiKey`, `Maxio:Subdomain`, and `Maxio:ProductFamilyHandle` via PublicApi user-secrets or environment configuration. To import the provided environment variables in PowerShell from the repository root:
+
+```powershell
+@{
+  'Maxio:ApiKey' = $env:MAXIO_API_KEY
+  'Maxio:Subdomain' = $env:MAXIO_SITE_SUBDOMAIN
+  'Maxio:ProductFamilyHandle' = $env:MAXIO_DEFAULT_PRODUCT_FAMILY
+} | ConvertTo-Json | dotnet user-secrets set --project src/PublicApi
+$env:UseOnlyInMemoryDatabase = 'true'
+$env:DOTNET_ROLL_FORWARD = 'Major'
+dotnet run --project src/PublicApi --launch-profile PublicApi
+```
+
+The three environment variables also work as fallbacks. Optional `Maxio:BaseUrl` (`Maxio__BaseUrl`) replaces the site address, preserving any path prefix. Only use a trusted HTTPS endpoint (HTTP allowed for loopback tests); it receives the API key.
+
+1. Open `/swagger` at the PublicApi HTTPS address. `POST /api/authenticate` with the seeded demo account. Choose **Authorize** and paste `Bearer ` followed by the returned `token`.
+2. `GET /api/subscription-plans` lists supported products in the configured family, excluding archived and card-required plans. Copy a `productHandle` from `plans`.
+3. `POST /api/subscriptions` with `{"productHandle":"<copied handle>"}`. This creates a real sandbox enrollment using invoice collection (remittance), not a card charge. Expect `201`, then `200` and the same ID on repeat. Signup does not reactivate terminated subscriptions.
+4. `GET /api/my-subscriptions` returns live Maxio state, subscribed plan price in cents, currency and nullable `nextBillingAt`. An account without a customer returns an empty list. If a write times out, check this endpoint before retrying.
+
+Maxio holds the mapping via a unique reference based on the Identity user ID, not an email address. Signup checks existing subscriptions and uses [Maxio duplicate prevention](https://ahshaikh.mintlify.app/about-the-api/duplicate-prevention) for concurrent writes. In-memory Identity generates new IDs on restart; old enrollments stay in the sandbox. Use persistent Identity, private JWT signing credentials and non-demo accounts outside local development. Run `dotnet test tests/PublicApiIntegrationTests` for offline coverage with a substituted HTTP handler.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
