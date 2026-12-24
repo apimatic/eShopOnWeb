@@ -22,6 +22,11 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (BadHttpRequestException ex)
+        {
+            // Minimal API binding fails before endpoint filters run. Do not echo the body.
+            await Results.Problem(statusCode: ex.StatusCode, title: "Invalid request.").ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        

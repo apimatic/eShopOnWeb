@@ -92,6 +92,32 @@ According to the prompt, enter an `env name`, and select `subscription` and `loc
 
 You can also run the sample directly locally (See below).
 
+## Subscription billing (PublicApi)
+
+Subscriptions run separately from basket checkout. Install the **maxio-advanced-billing** plugin and .NET 10 SDK (the app still targets .NET 8). Infrastructure references the plugin's generated SDK project in place, not a NuGet package. The default assumes `marketplace` is alongside this checkout. Elsewhere, including CI, set the `MaxioSdkProject` environment variable to the absolute path to `sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj` within that plugin before building.
+
+For local development use a **sandbox** site. Import the supplied variables from PowerShell without printing or saving them in the checkout:
+
+```powershell
+@{
+  'Maxio:ApiKey' = $env:MAXIO_API_KEY
+  'Maxio:Subdomain' = $env:MAXIO_SITE_SUBDOMAIN
+  'Maxio:ProductFamilyHandle' = $env:MAXIO_DEFAULT_PRODUCT_FAMILY
+} | ConvertTo-Json | dotnet user-secrets set --project src/PublicApi
+$env:UseOnlyInMemoryDatabase = 'true'
+$env:DOTNET_ROLL_FORWARD = 'Major'
+dotnet run --project src/PublicApi --launch-profile PublicApi
+```
+
+The default site template uses the SDK's US region. Optional `Maxio:BaseUrl` replaces it verbatim (including any path prefix); use only a trusted HTTPS address, or loopback HTTP for testing. The host validates settings at startup. Restart after changing credentials. For deployments, provide the same `Maxio:` keys via protected .NET configuration, not development user-secrets. Never use demo accounts, the sample JWT signing key or in-memory storage for real billing.
+
+1. Open the PublicApi HTTPS `/swagger` page. `POST /api/authenticate` with the sample shopper's `username` and `password`. In **Authorize**, enter `Bearer ` followed by the returned `token` (not a Web cookie).
+2. `GET /api/subscription-plans` lists the configured family's eligible cardless plans. Choose a `handle`. Prices are in cents; `interval` and `intervalUnit` give the recurrence. Truncated catalogs cannot authorize signups.
+3. `POST /api/subscriptions` with `{"productHandle":"<handle from step 2>"}`. This creates a recurring **remittance** subscription, not an automatic card charge. Verify the returned price, state and `nextBillingDate` (null if not scheduled). Expect 201 on creation, 200 on replay. A pending 202 means confirmation isn't available yet; check the account rather than assuming a charge failed.
+4. `GET /api/my-subscriptions` reads Maxio's live records for this shopper. Repeating the same selection returns the same enrollment; another handle is a separate subscription, not a plan change. Canceled plans are not reactivated by this endpoint.
+
+SQL Server uses the existing catalog migration path for `BillingClaims`. The primary key guards writes across instances. Uncertain writes are reconciled by reference immediately and by a read-only background worker, never automatically reposted. Investigate prolonged unresolved intents against provider records before any manual intervention. In-memory mode is for a single host only: coordination rows disappear at restart, but the two demo IDs remain stable for provider lookups. See [the contract and verification record](maxio-advanced-billing-plan.md).
+
 ## Running the sample locally
 Most of the site's functionality works with just the web application running. However, the site's Admin page relies on Blazor WebAssembly running in the browser, and it must communicate with the server using the site's PublicApi web application. You'll need to also run this project. You can configure Visual Studio to start multiple projects, or just go to the PublicApi folder in a terminal window and run `dotnet run` from there. After that from the Web folder you should run `dotnet run --launch-profile Web`. Now you should be able to browse to `https://localhost:5001/`. The admin part in Blazor is accessible to `https://localhost:5001/admin`  
 

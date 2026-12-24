@@ -11,6 +11,7 @@ public class CatalogContext : DbContext
     #pragma warning disable CS8618 // Required by Entity Framework
     public CatalogContext(DbContextOptions<CatalogContext> options) : base(options) {}
 
+    internal DbSet<Billing.BillingClaim> BillingClaims => Set<Billing.BillingClaim>();
     public DbSet<Basket> Baskets { get; set; }
     public DbSet<CatalogItem> CatalogItems { get; set; }
     public DbSet<CatalogBrand> CatalogBrands { get; set; }
@@ -22,6 +23,7 @@ public class CatalogContext : DbContext
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<Billing.BillingClaim>().HasIndex(x => new { x.ProviderId, x.CheckAfterUtc });
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
     }
 }
