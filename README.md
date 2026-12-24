@@ -143,6 +143,13 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+### Maxio recurring-subscription billing
+
+The PublicApi project exposes JWT-authenticated subscription endpoints backed
+by Maxio Advanced Billing. See [MAXIO-BILLING.md](MAXIO-BILLING.md) for the
+configuration keys, endpoint contract, design notes, and a step-by-step
+verification guide.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
