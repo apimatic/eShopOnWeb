@@ -97,6 +97,10 @@ Most of the site's functionality works with just the web application running. Ho
 
 Note that if you use this approach, you'll need to stop the application manually in order to build the solution (otherwise you'll get file locking errors).
 
+### Subscription billing (Maxio Advanced Billing)
+
+PublicApi also exposes an additive recurring-subscription capability backed by Maxio Advanced Billing: `GET /api/subscription-plans`, `POST /api/subscriptions`, and `GET /api/my-subscriptions`. It uses the same JWT authentication as the other PublicApi endpoints and does not change the existing cart/checkout flow. See [SUBSCRIPTION_BILLING.md](SUBSCRIPTION_BILLING.md) for configuration, architecture, and verification steps.
+
 After cloning or downloading the sample you must setup your database. 
 To use the sample with a persistent database, you will need to run its Entity Framework Core migrations before you will be able to run the app.
 
