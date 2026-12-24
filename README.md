@@ -44,6 +44,10 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (PublicApi)
+
+[Browse plans and subscribe with Maxio Advanced Billing](SUBSCRIPTIONS.md). This JWT-authenticated API runs independently of basket checkout and orders.
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
