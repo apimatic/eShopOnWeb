@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -9,6 +10,7 @@ using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
+using Microsoft.eShopWeb.Infrastructure.Billing;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
@@ -18,6 +20,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -84,6 +87,17 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// Prefer the Maxio section (including user-secrets) over the sandbox's flat environment aliases.
+var maxio = builder.Configuration.GetSection("Maxio");
+maxio["ApiKey"] ??= builder.Configuration["MAXIO_API_KEY"];
+maxio["Subdomain"] ??= builder.Configuration["MAXIO_SITE_SUBDOMAIN"];
+maxio["ProductFamilyHandle"] ??= builder.Configuration["MAXIO_DEFAULT_PRODUCT_FAMILY"];
+builder.Services.Configure<MaxioOptions>(maxio);
+builder.Services.AddHttpClient<ISubscriptionBilling, MaxioSubscriptionBilling>((services, client) =>
+    services.GetRequiredService<IOptions<MaxioOptions>>().Value.ConfigureClient(client))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
