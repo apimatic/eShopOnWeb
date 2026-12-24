@@ -13,7 +13,8 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // Redirects strip bearer headers; exercise the HTTPS endpoints directly.
+            return _application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new System.Uri("https://localhost") });
         }
     }
 

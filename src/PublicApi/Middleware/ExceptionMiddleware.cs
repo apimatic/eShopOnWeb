@@ -22,6 +22,17 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (BillingException ex)
+        {
+            var status = ex.Failure switch
+            {
+                BillingFailure.UnknownPlan => StatusCodes.Status400BadRequest,
+                BillingFailure.Rejected => StatusCodes.Status422UnprocessableEntity,
+                BillingFailure.Unavailable => StatusCodes.Status503ServiceUnavailable,
+                _ => StatusCodes.Status502BadGateway
+            };
+            await Results.Problem(statusCode: status, detail: ex.Message).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        
