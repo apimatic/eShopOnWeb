@@ -92,6 +92,32 @@ According to the prompt, enter an `env name`, and select `subscription` and `loc
 
 You can also run the sample directly locally (See below).
 
+## Subscription billing (PublicApi)
+
+Billing is independent of the basket and order flow. Build with the .NET 10 SDK (the app still targets .NET 8). Infrastructure references the `maxio-advanced-billing` plugin's generated SDK in place. If the plugin isn't under `../marketplace/plugins` relative to this checkout, set the `MaxioSdkRoot` environment variable to its absolute `sdk/dotnet` directory before building, including in CI.
+
+For Development, load the sandbox environment into PublicApi user-secrets (PowerShell, from the repository root):
+
+```powershell
+@{ Maxio = @{
+    ApiKey = $env:MAXIO_API_KEY
+    Subdomain = $env:MAXIO_SITE_SUBDOMAIN
+    ProductFamilyHandle = $env:MAXIO_DEFAULT_PRODUCT_FAMILY
+} } | ConvertTo-Json -Compress | dotnet user-secrets set --project src/PublicApi
+$env:UseOnlyInMemoryDatabase = 'true'
+$env:DOTNET_ROLL_FORWARD = 'Major'
+dotnet run --project src/PublicApi --launch-profile PublicApi
+```
+
+`Maxio:BaseUrl` is optional. If supplied, it replaces the site URL, including any path prefix. Use only trusted HTTPS destinations (HTTP loopback is supported for local tests). Restart after changing credentials. Never use the sample JWT signing key or demo accounts for a real deployment.
+
+1. In PublicApi's `/swagger`, POST the sample shopper credentials to `/api/authenticate`. Use **Authorize** with `Bearer ` followed by the returned token.
+2. GET `/api/subscription-plans`. Select a `handle` from `plans`. Prices are integer cents per reported interval.
+3. POST `/api/subscriptions` with `{"productHandle":"<selected handle>"}`. Signup uses invoicing for remittance, not automatic card collection. The response contains `subscription.plan`, `state`, `currency` and `nextBillingDate` from Maxio. A new signup returns 201, replay returns 200. A 202 means a write is being checked, not a confirmed subscription.
+4. GET `/api/my-subscriptions` to check the current account. If `pending` is true, wait before checking again. Repeat the same POST to retrieve a confirmed result or resume after customer creation. The worker checks unresolved writes by reference and never blindly resends them.
+
+In-memory storage loses user IDs and billing claims on restart, **not** sandbox records. Persistent deployments use the existing SQL Server catalog migration and stable Identity IDs. See the [billing contract and recovery plan](maxio-advanced-billing-plan.md) for details. The integration tests use a fake transport; they do not require sandbox access.
+
 ## Running the sample locally
 Most of the site's functionality works with just the web application running. However, the site's Admin page relies on Blazor WebAssembly running in the browser, and it must communicate with the server using the site's PublicApi web application. You'll need to also run this project. You can configure Visual Studio to start multiple projects, or just go to the PublicApi folder in a terminal window and run `dotnet run` from there. After that from the Web folder you should run `dotnet run --launch-profile Web`. Now you should be able to browse to `https://localhost:5001/`. The admin part in Blazor is accessible to `https://localhost:5001/admin`  
 
