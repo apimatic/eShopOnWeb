@@ -13,7 +13,8 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // HTTPS redirects strip the bearer header when the host has an HTTPS port configured.
+            return _application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new System.Uri("https://localhost") });
         }
     }
 
