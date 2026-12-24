@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.ApplicationCore.Entities;
 using Microsoft.eShopWeb.ApplicationCore.Entities.BasketAggregate;
 using Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate;
+using Microsoft.eShopWeb.Infrastructure.Billing;
 
 namespace Microsoft.eShopWeb.Infrastructure.Data;
 
@@ -23,5 +24,6 @@ public class CatalogContext : DbContext
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        builder.Entity<BillingClaim>().HasIndex(x => new { x.Site, x.ProviderId, x.CheckAfter });
     }
 }
