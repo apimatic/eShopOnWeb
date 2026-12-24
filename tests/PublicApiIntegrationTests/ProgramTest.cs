@@ -13,7 +13,8 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // A redirect from HTTP to HTTPS strips the bearer token.
+            return _application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new System.Uri("https://localhost") });
         }
     }
 
