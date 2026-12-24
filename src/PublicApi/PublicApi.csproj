@@ -6,6 +6,7 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
     <Nullable>enable</Nullable>
+    <MaxioPluginRoot Condition="'$(MaxioPluginRoot)' == ''">$(MSBuildThisFileDirectory)../../../marketplace/plugins/maxio-advanced-billing</MaxioPluginRoot>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="$(MaxioPluginRoot)/sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj" />
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
   </ItemGroup>
