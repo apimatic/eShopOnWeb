@@ -3,7 +3,9 @@ using System.Threading.Tasks;
 using Ardalis.ApiEndpoints;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.Extensions.Hosting;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Swashbuckle.AspNetCore.Annotations;
 
@@ -18,12 +20,14 @@ public class AuthenticateEndpoint : EndpointBaseAsync
 {
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly ITokenClaimsService _tokenClaimsService;
+    private readonly IHostEnvironment _environment;
 
     public AuthenticateEndpoint(SignInManager<ApplicationUser> signInManager,
-        ITokenClaimsService tokenClaimsService)
+        ITokenClaimsService tokenClaimsService, IHostEnvironment environment)
     {
         _signInManager = signInManager;
         _tokenClaimsService = tokenClaimsService;
+        _environment = environment;
     }
 
     [HttpPost("api/authenticate")]
@@ -37,6 +41,11 @@ public class AuthenticateEndpoint : EndpointBaseAsync
         CancellationToken cancellationToken = default)
     {
         var response = new AuthenticateResponse(request.CorrelationId());
+
+        // Another host can seed the shared Identity database after this API starts.
+        // Never accept the published sample password outside Development.
+        if (!_environment.IsDevelopment() && request.Password == AuthorizationConstants.DEFAULT_PASSWORD)
+            return response;
 
         // This doesn't count login failures towards account lockout
         // To enable password failures to trigger account lockout, set lockoutOnFailure: true

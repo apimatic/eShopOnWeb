@@ -92,6 +92,34 @@ According to the prompt, enter an `env name`, and select `subscription` and `loc
 
 You can also run the sample directly locally (See below).
 
+## Subscription billing (PublicApi)
+
+Subscriptions are separate from basket checkout. Maxio is the billing system of record. The no-card signup uses **remittance**: the shopper receives an invoice and payment is not collected automatically. The shopper must accept this explicitly before subscribing.
+
+### Local setup
+
+1. Install the `maxio-advanced-billing` plugin. Its generated .NET SDK is referenced in place, not copied into this repository or published on NuGet. The default project reference assumes the plugin is at `../../../marketplace/plugins/maxio-advanced-billing/sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj` relative to `src/PublicApi`. If it is elsewhere, set the `MaxioSdkProject` environment variable or MSBuild property to the absolute path of that SDK project. Every developer and CI runner needs the plugin and a valid reference.
+2. Use sandbox credentials. In a Bash shell, put the supplied environment values into PublicApi user-secrets (outside the repository):
+
+   ```bash
+   dotnet user-secrets set Maxio:ApiKey "$MAXIO_API_KEY" --project src/PublicApi
+   dotnet user-secrets set Maxio:Subdomain "$MAXIO_SITE_SUBDOMAIN" --project src/PublicApi
+   dotnet user-secrets set Maxio:ProductFamilyHandle "$MAXIO_DEFAULT_PRODUCT_FAMILY" --project src/PublicApi
+   ```
+
+   Alternatively, supply those three environment variables at runtime. `Maxio:BaseUrl` is an optional API base URL override, applied verbatim; leave it unset for the configured site. Ensure any override and site are sandbox destinations before testing. The SDK's `Us` environment is a region, not a sandbox switch. Never commit credentials.
+3. Run `UseOnlyInMemoryDatabase=true DOTNET_ROLL_FORWARD=Major dotnet run --project src/PublicApi --launch-profile PublicApi`. The launch profile supplies the API ports. The .NET 10 SDK can build the SDK project; `DOTNET_ROLL_FORWARD=Major` permits the .NET 8 app to run if its runtime is not installed. Trust the local development certificate if needed. Stop the app before rebuilding.
+4. Authenticate using `POST /api/authenticate` with the sample account from the existing Identity seed. Use the returned token as `Authorization: Bearer <token>` for **all** subscription endpoints; a storefront cookie is not a PublicApi token. Development uses an ephemeral JWT signing key by default, so tokens expire on restart. Outside Development configure a high-entropy `Authentication:JwtSigningKey` (environment variable `Authentication__JwtSigningKey`, at least 32 UTF-8 bytes) through a secure configuration source; all instances must use the same secret.
+5. `GET /api/subscription-plans`, then `POST /api/subscriptions` with the chosen handle and displayed terms, for example `{"productHandle":"<handle-from-list>","firstName":"<shopper-first-name>","lastName":"<shopper-last-name>","acceptRemittance":true,"expectedPriceInCents":29900,"expectedInterval":1,"expectedIntervalUnit":"month"}`. Substitute the price and interval from the chosen plan. The authenticated Identity account must have an email address. A 201 response contains the subscription; a duplicate returns the same subscription or 202 while its outcome is being reconciled. A `stage: customer` 202 means no subscription was submitted: retry the signup after the customer is reconciled. Finally call `GET /api/my-subscriptions` to see provider state, price, currency, payment collection method and billing dates. The list endpoints return `isPartial` and `nextPage`; if partial, pass `?page=<nextPage>` to continue. Plan selection fails closed if the complete offered set cannot be read, and changed displayed terms return 409.
+
+### Deployment and recovery
+
+In-memory storage is only for a single-process demo: Identity IDs and billing claims disappear on restart, so duplicate prevention is not restart- or multi-instance-safe. Production requires the application's existing SQL Server catalog and Identity databases, the included `AddBillingClaims` migration, durable Identity records, and a shared JWT key. Sample users are seeded only in Development; outside Development the host also refuses to start if an existing sample account still uses the published default password. No new database service is introduced by this integration. A configured Maxio API key is required at startup and is captured by the client for its lifetime; restart after rotating it. The existing Docker build does not include the externally installed SDK and requires an updated build context and secret configuration before it can build or run this integration.
+
+The plan list supports simple non-taxable, no-card recurring products without setup charges, trials or expiry; products with known unsupported terms are excluded. The seeded sandbox represents no setup charge, trial or expiry with null fields, which this integration treats as absent; verify that convention and any invoice-level charges on another site before using it. The API rechecks the shopper-confirmed price and interval before signup, but the provider can change catalog terms between that read and creation; this is not an atomic price guarantee. A deployment requiring firm quotes must provide a provider-supported immutable price or atomic quote mechanism before taking real orders.
+
+Before each provider write the application inserts a primary-key claim. Ambiguous outcomes remain pending and a background sweep re-reads Maxio by reference; it never blindly repeats the write. A persistent pending claim needs operator investigation in the application's `Claims` table and Maxio before any manual resolution. A 422 may also indicate an authentication flow rather than a definitive rejection, so it is not automatically retried. Never delete a pending claim without establishing the provider outcome. Re-purchasing the same plan after cancellation is not implemented: the same user and plan represent one signup intent.
+
 ## Running the sample locally
 Most of the site's functionality works with just the web application running. However, the site's Admin page relies on Blazor WebAssembly running in the browser, and it must communicate with the server using the site's PublicApi web application. You'll need to also run this project. You can configure Visual Studio to start multiple projects, or just go to the PublicApi folder in a terminal window and run `dotnet run` from there. After that from the Web folder you should run `dotnet run --launch-profile Web`. Now you should be able to browse to `https://localhost:5001/`. The admin part in Blazor is accessible to `https://localhost:5001/admin`  
 
