@@ -11,6 +11,7 @@ public class CatalogContext : DbContext
     #pragma warning disable CS8618 // Required by Entity Framework
     public CatalogContext(DbContextOptions<CatalogContext> options) : base(options) {}
 
+    public DbSet<BillingClaim> BillingClaims { get; set; }
     public DbSet<Basket> Baskets { get; set; }
     public DbSet<CatalogItem> CatalogItems { get; set; }
     public DbSet<CatalogBrand> CatalogBrands { get; set; }
