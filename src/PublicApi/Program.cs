@@ -1,7 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -13,6 +17,8 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
+using Microsoft.eShopWeb.PublicApi.Configuration;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +31,77 @@ using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var maxioEnvironmentName = builder.Configuration["MAXIO_ENVIRONMENT"];
+if (!Enum.TryParse<ServerEnvironment>(maxioEnvironmentName, ignoreCase: true, out var maxioEnvironment) ||
+    !Enum.IsDefined(maxioEnvironment))
+{
+    throw new InvalidOperationException("MAXIO_ENVIRONMENT must name a supported Maxio server region.");
+}
+
+var maxioEnvironmentSettings = new Dictionary<string, string?>();
+AddEnvironmentSetting("MAXIO_API_KEY", "Maxio:ApiKey");
+AddEnvironmentSetting("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain");
+AddEnvironmentSetting("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle");
+AddEnvironmentSetting("MAXIO_BASE_URL", "Maxio:BaseUrl");
+builder.Configuration.AddInMemoryCollection(maxioEnvironmentSettings);
+
+void AddEnvironmentSetting(string environmentVariable, string configurationKey)
+{
+    var value = Environment.GetEnvironmentVariable(environmentVariable);
+    if (value is not null)
+    {
+        maxioEnvironmentSettings[configurationKey] = value;
+    }
+}
+
 builder.Services.AddEndpoints();
+
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+builder.Services
+    .AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.SectionName))
+    .ValidateDataAnnotations()
+    .Validate(settings => string.IsNullOrWhiteSpace(settings.BaseUrl) ||
+        Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out _),
+        "Maxio:BaseUrl must be an absolute URL when configured.")
+    .ValidateOnStart();
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey,
+        Password = "x"
+    };
+    options.Environment = maxioEnvironment;
+    options.Timeout = TimeSpan.FromSeconds(10);
+    options.Logging = options.Logging with { LogRequestBody = false };
+
+    if (maxioEnvironment == ServerEnvironment.Us)
+    {
+        options.Server.Production.Us.Site = maxioSettings.Subdomain;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        }
+    }
+    else
+    {
+        options.Server.Production.Eu.Site = maxioSettings.Subdomain;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+        }
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddScoped<IMaxioBillingService, MaxioBillingService>();
+builder.Services.AddHostedService<MaxioReconciliationWorker>();
+builder.Services.AddHttpContextAccessor();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -160,6 +236,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
