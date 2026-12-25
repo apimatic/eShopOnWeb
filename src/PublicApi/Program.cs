@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,11 +22,17 @@ using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
+using MinimalApi.Endpoint;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddEndpoints();
+// Discover only this application's endpoints, not types in unrelated dependency assemblies.
+foreach (var type in typeof(Program).Assembly.GetTypes())
+{
+    if (type.IsClass && !type.IsAbstract && typeof(IEndpoint).IsAssignableFrom(type))
+        builder.Services.AddTransient(typeof(IEndpoint), type);
+}
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -51,7 +58,15 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var billingEnabled = builder.Services.AddSubscriptionBilling(builder.Configuration, builder.Environment.IsDevelopment());
+var configuredSigningKey = builder.Configuration["PublicApi:JwtSigningKey"];
+if (billingEnabled && !builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(configuredSigningKey))
+    throw new InvalidOperationException("PublicApi:JwtSigningKey is required for billing outside Development.");
+if (configuredSigningKey is not null && (string.IsNullOrWhiteSpace(configuredSigningKey) ||
+    configuredSigningKey == AuthorizationConstants.JWT_SECRET_KEY || Encoding.UTF8.GetByteCount(configuredSigningKey) < 32))
+    throw new InvalidOperationException("PublicApi:JwtSigningKey must be a securely generated key of at least 32 bytes.");
+var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(configuredSigningKey ?? AuthorizationConstants.JWT_SECRET_KEY));
+if (configuredSigningKey is not null) builder.Services.AddSingleton(key);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,9 +78,11 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = false,
-        ValidateAudience = false
+        IssuerSigningKey = key,
+        ValidateIssuer = configuredSigningKey is not null,
+        ValidIssuer = IdentityTokenClaimService.ApiIssuer,
+        ValidateAudience = configuredSigningKey is not null,
+        ValidAudience = IdentityTokenClaimService.ApiAudience
     };
 });
 
@@ -139,7 +156,8 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager,
+            seedDemoUsers: !billingEnabled || app.Environment.IsDevelopment());
     }
     catch (Exception ex)
     {
@@ -160,6 +178,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
