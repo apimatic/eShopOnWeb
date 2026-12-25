@@ -31,6 +31,18 @@ namespace Microsoft.eShopWeb.Infrastructure.Data.Migrations
             modelBuilder.HasSequence("catalog_type_hilo")
                 .IncrementsBy(10);
 
+            modelBuilder.Entity("Microsoft.eShopWeb.Infrastructure.Data.SubscriptionAttempt", b =>
+                {
+                    b.Property<string>("Reference").HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<string>("UserId").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<long>("SiteId").HasColumnType("bigint");
+                    b.Property<string>("ProductFamilyHandle").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<string>("PlanHandle").IsRequired().HasColumnType("nvarchar(max)");
+                    b.Property<DateTimeOffset>("CreatedAt").HasColumnType("datetimeoffset");
+                    b.HasKey("Reference");
+                    b.ToTable("SubscriptionAttempts");
+                });
+
             modelBuilder.Entity("Microsoft.eShopWeb.ApplicationCore.Entities.BasketAggregate.Basket", b =>
                 {
                     b.Property<int>("Id")
