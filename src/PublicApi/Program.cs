@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,11 +23,17 @@ using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
+using MinimalApi.Endpoint;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddEndpoints();
+// Discover only our endpoints; scanning unrelated loaded assemblies can fail on provider internals.
+foreach (var type in typeof(Program).Assembly.GetTypes())
+{
+    if (!type.IsAbstract && typeof(IEndpoint).IsAssignableFrom(type))
+        builder.Services.AddTransient(typeof(IEndpoint), type);
+}
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -51,7 +59,11 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+builder.Services.AddSubscriptionBilling(builder.Configuration, builder.Environment.IsDevelopment());
+var deploymentSigningKey = BillingConfiguration.HasDeploymentSigningKey(builder.Configuration);
+var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(deploymentSigningKey
+    ? builder.Configuration["Jwt:SigningKey"]! : AuthorizationConstants.JWT_SECRET_KEY));
+builder.Services.AddSingleton(key);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,7 +75,8 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKey = key,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
         ValidateIssuer = false,
         ValidateAudience = false
     };
@@ -139,7 +152,10 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        if (app.Environment.IsDevelopment() || !deploymentSigningKey)
+            await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        else if (identityContext.Database.IsSqlServer())
+            await identityContext.Database.MigrateAsync();
     }
     catch (Exception ex)
     {
@@ -174,6 +190,7 @@ app.UseSwaggerUI(c =>
 
 app.MapControllers();
 app.MapEndpoints();
+app.MapSubscriptionEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
