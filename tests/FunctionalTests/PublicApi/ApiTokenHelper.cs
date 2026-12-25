@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
-using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Microsoft.eShopWeb.FunctionalTests.Web.Api;
@@ -35,7 +34,7 @@ public class ApiTokenHelper
             claims.Add(new Claim(ClaimTypes.Role, role));
         }
 
-        var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+        var key = Encoding.UTF8.GetBytes("FICTIONAL-TEST-ONLY-JWT-KEY-NOT-FOR-PRODUCTION");
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims.ToArray()),

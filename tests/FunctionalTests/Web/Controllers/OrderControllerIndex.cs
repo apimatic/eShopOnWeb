@@ -1,7 +1,6 @@
 ﻿using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace Microsoft.eShopWeb.FunctionalTests.Web.Controllers;
@@ -11,10 +10,7 @@ public class OrderIndexOnGet : IClassFixture<TestApplication>
 {
     public OrderIndexOnGet(TestApplication factory)
     {
-        Client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false
-        });
+        Client = factory.CreateHttpsClient(allowAutoRedirect: false);
     }
 
     public HttpClient Client { get; }

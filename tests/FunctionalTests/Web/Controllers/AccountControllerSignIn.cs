@@ -1,6 +1,11 @@
-﻿using System.Net;
+﻿using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Security.Claims;
+using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 
 namespace Microsoft.eShopWeb.FunctionalTests.Web.Controllers;
@@ -8,15 +13,31 @@ namespace Microsoft.eShopWeb.FunctionalTests.Web.Controllers;
 [Collection("Sequential")]
 public class AccountControllerSignIn : IClassFixture<TestApplication>
 {
+    private readonly TestApplication _factory;
+
     public AccountControllerSignIn(TestApplication factory)
     {
-        Client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = false
-        });
+        _factory = factory;
+        Client = factory.CreateHttpsClient(allowAutoRedirect: false);
     }
 
     public HttpClient Client { get; }
+
+    [Fact]
+    public async Task WebIssuerUsesConfiguredApiSigningKey()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var token = await scope.ServiceProvider.GetRequiredService<ITokenClaimsService>().GetTokenAsync("demouser@microsoft.com");
+        var principal = new JwtSecurityTokenHandler().ValidateToken(token, new TokenValidationParameters
+        {
+            ValidateIssuer = false,
+            ValidateAudience = false,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("FICTIONAL-TEST-ONLY-JWT-KEY-NOT-FOR-PRODUCTION"))
+        }, out _);
+        Assert.Equal("demouser@microsoft.com", principal.Identity!.Name);
+        Assert.False(string.IsNullOrEmpty(principal.FindFirstValue(ClaimTypes.NameIdentifier)));
+    }
 
     [Fact]
     public async Task ReturnsSignInScreenOnGet()

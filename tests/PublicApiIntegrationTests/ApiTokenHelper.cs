@@ -1,5 +1,4 @@
-﻿using Microsoft.eShopWeb.ApplicationCore.Constants;
-using Microsoft.IdentityModel.Tokens;
+﻿using Microsoft.IdentityModel.Tokens;
 using System;
 using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
@@ -10,6 +9,7 @@ namespace PublicApiIntegrationTests
 {
     public class ApiTokenHelper
     {
+        public const string TestSigningKey = "FICTIONAL-TEST-ONLY-JWT-KEY-NOT-FOR-PRODUCTION";
         public static string GetAdminUserToken()
         {
             string userName = "admin@microsoft.com";
@@ -26,7 +26,10 @@ namespace PublicApiIntegrationTests
             return CreateToken(userName, roles);
         }
 
-        private static string CreateToken(string userName, string[] roles)
+        public static string GetForgedOldKeyAdminToken() =>
+            CreateToken("admin@microsoft.com", new[] { "Administrators" }, "SecretKeyOfDoomThatMustBeAMinimumNumberOfBytes");
+
+        private static string CreateToken(string userName, string[] roles, string signingKey = TestSigningKey)
         {
             var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
 
@@ -35,7 +38,7 @@ namespace PublicApiIntegrationTests
                 claims.Add(new Claim(ClaimTypes.Role, role));
             }
 
-            var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+            var key = Encoding.UTF8.GetBytes(signingKey);
             var tokenDescriptor = new SecurityTokenDescriptor
             {
                 Subject = new ClaimsIdentity(claims.ToArray()),

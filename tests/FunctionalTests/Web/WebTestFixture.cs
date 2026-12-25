@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Web.Interfaces;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -16,9 +17,20 @@ public class TestApplication : WebApplicationFactory<IBasketViewModelService>
 {
     private readonly string _environment = "Development";
 
+    public HttpClient CreateHttpsClient(bool allowAutoRedirect = true) =>
+        CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = allowAutoRedirect
+        });
+
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+        builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jwt:SigningKey"] = "FICTIONAL-TEST-ONLY-JWT-KEY-NOT-FOR-PRODUCTION"
+        }));
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>

@@ -1,5 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc.Testing;
-using Xunit;
+﻿using Xunit;
 
 namespace Microsoft.eShopWeb.FunctionalTests.Web.Pages.Basket;
 
@@ -8,10 +7,7 @@ public class CheckoutTest : IClassFixture<TestApplication>
 {
     public CheckoutTest(TestApplication factory)
     {
-        Client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            AllowAutoRedirect = true
-        });
+        Client = factory.CreateHttpsClient();
     }
 
     public HttpClient Client { get; }
