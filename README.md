@@ -9,6 +9,8 @@ Sample ASP.NET Core reference application, powered by Microsoft, demonstrating a
 
 A list of Frequently Asked Questions about this repository can be found [here](https://github.com/dotnet-architecture/eShopOnWeb/wiki/Frequently-Asked-Questions).
 
+For the separate Maxio subscription-billing API, see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md).
+
 ## Overview Video
 
 [Steve "ardalis" Smith](https://twitter.com/ardalis) recorded [a live stream providing an overview of the eShopOnWeb reference app](https://www.youtube.com/watch?v=vRZ8ucGac8M&ab_channel=Ardalis) in October 2020. 
@@ -152,6 +154,8 @@ You can use the dev container to build and run the app without needing to instal
 Learn more about using the dev container in its [readme](/.devcontainer/devcontainerreadme.md).
 
 ## Running the sample using Docker
+
+The Docker profile requires `JWT_SIGNING_KEY` in your environment: provide the same cryptographically random key of at least 32 UTF-8 bytes to both hosts, without committing it. Docker does not seed the demo accounts; provision users separately. See [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) for security and configuration notes.
 
 You can run the Web sample by running these commands from the root folder (where the .sln file is located):
 

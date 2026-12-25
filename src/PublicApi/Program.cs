@@ -1,12 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
-using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
@@ -14,6 +12,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -51,7 +50,29 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+// Reapply environment variables after the optional test configuration file.
+builder.Configuration.AddEnvironmentVariables();
+
+// Standard Maxio section configuration takes precedence; the sandbox environment names
+// are also accepted when the corresponding section value is absent.
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.PostConfigure<MaxioOptions>(options =>
+{
+    if (string.IsNullOrWhiteSpace(options.ApiKey)) options.ApiKey = Environment.GetEnvironmentVariable("MAXIO_API_KEY");
+    if (string.IsNullOrWhiteSpace(options.Subdomain)) options.Subdomain = Environment.GetEnvironmentVariable("MAXIO_SITE_SUBDOMAIN");
+    if (string.IsNullOrWhiteSpace(options.ProductFamilyHandle)) options.ProductFamilyHandle = Environment.GetEnvironmentVariable("MAXIO_DEFAULT_PRODUCT_FAMILY");
+    if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing") &&
+        !string.IsNullOrWhiteSpace(options.BaseUrl) &&
+        (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var overrideUri) || overrideUri.Scheme != Uri.UriSchemeHttps))
+        throw new InvalidOperationException("Maxio:BaseUrl must use HTTPS outside Development and Testing.");
+});
+builder.Services.AddHttpClient<MaxioClient>(client => client.Timeout = TimeSpan.FromSeconds(30))
+    .RedactLoggedHeaders(_ => true);
+builder.Services.AddScoped<ISubscriptionIdempotencyStore, SubscriptionIdempotencyStore>();
+builder.Services.AddScoped<SubscriptionService>();
+
+var jwtSettings = JwtSettings.Create(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,9 +84,12 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = false,
-        ValidateAudience = false
+        IssuerSigningKey = jwtSettings.SigningKey,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
+        ValidateIssuer = true,
+        ValidIssuer = jwtSettings.Issuer,
+        ValidateAudience = true,
+        ValidAudience = jwtSettings.Audience
     };
 });
 
@@ -139,7 +163,8 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager,
+            JwtSettings.IsDemoEnvironment(app.Environment));
     }
     catch (Exception ex)
     {
@@ -160,6 +185,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -174,6 +200,7 @@ app.UseSwaggerUI(c =>
 
 app.MapControllers();
 app.MapEndpoints();
+app.MapSubscriptionEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();

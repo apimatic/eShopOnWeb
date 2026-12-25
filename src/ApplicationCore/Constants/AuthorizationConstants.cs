@@ -7,6 +7,6 @@ public class AuthorizationConstants
     // TODO: Don't use this in production
     public const string DEFAULT_PASSWORD = "Pass@word1";
 
-    // TODO: Change this to an environment variable
+    // INSECURE public demo key. Never use outside Development or Testing.
     public const string JWT_SECRET_KEY = "SecretKeyOfDoomThatMustBeAMinimumNumberOfBytes";
 }
