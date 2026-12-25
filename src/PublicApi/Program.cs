@@ -1,31 +1,38 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Net.Http;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
-using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using MinimalApi.Endpoint;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddEndpoints();
+// Catalog endpoints live here. Scanning all loaded dependency assemblies can fail on
+// optional types that are not supported by the current runtime (e.g. SQL client internals).
+foreach (var type in typeof(Program).Assembly.GetTypes())
+    if (type.IsClass && !type.IsAbstract && typeof(IEndpoint).IsAssignableFrom(type))
+        builder.Services.AddTransient(typeof(IEndpoint), type);
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -51,7 +58,26 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+builder.Services.AddOptions<MaxioOptions>().BindConfiguration(MaxioOptions.SectionName);
+builder.Services.AddHttpClient<MaxioClient>((services, client) =>
+{
+    client.BaseAddress = services.GetRequiredService<IOptions<MaxioOptions>>().Value.GetBaseAddress();
+    client.Timeout = TimeSpan.FromSeconds(15);
+})
+.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+.RedactLoggedHeaders(new[] { "Authorization" });
+builder.Services.AddScoped<SubscriptionService>();
+builder.Services.AddScoped<SubscriptionSignupStore>();
+builder.Services.AddSingleton<InMemorySignupReservations>();
+
+builder.Services.AddSingleton(services =>
+{
+    var billingEnabled = !string.IsNullOrWhiteSpace(services.GetRequiredService<IOptions<MaxioOptions>>().Value.ApiKey);
+    var configuredSigningKey = services.GetRequiredService<IConfiguration>()[JwtSigningKey.ConfigurationKey];
+    if (billingEnabled && !services.GetRequiredService<IHostEnvironment>().IsDevelopment() && string.IsNullOrWhiteSpace(configuredSigningKey))
+        throw new InvalidOperationException($"Set {JwtSigningKey.ConfigurationKey} before enabling subscription billing outside Development.");
+    return new JwtSigningKey(configuredSigningKey, useEphemeralKey: billingEnabled);
+});
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -60,14 +86,16 @@ builder.Services.AddAuthentication(config =>
 {
     config.RequireHttpsMetadata = false;
     config.SaveToken = true;
-    config.TokenValidationParameters = new TokenValidationParameters
+});
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<JwtSigningKey>((options, signingKey) => options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKey = signingKey.Key,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
         ValidateIssuer = false,
         ValidateAudience = false
-    };
-});
+    });
 
 const string CORS_POLICY = "CorsPolicy";
 builder.Services.AddCors(options =>
@@ -123,6 +151,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<JwtSigningKey>();
 
 app.Logger.LogInformation("PublicApi App created...");
 
