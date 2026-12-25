@@ -3,6 +3,7 @@ services:
  eshopwebmvc:
    environment:
      - ASPNETCORE_ENVIRONMENT=Docker
+     - Jwt__Key=${JWT_KEY:?Set JWT_KEY to a private value of at least 32 bytes}
      - ASPNETCORE_URLS=http://+:8080
    ports:
      - "5106:8080"
@@ -12,6 +13,7 @@ services:
  eshoppublicapi:
    environment:
      - ASPNETCORE_ENVIRONMENT=Docker
+     - Jwt__Key=${JWT_KEY:?Set JWT_KEY to a private value of at least 32 bytes}
      - ASPNETCORE_URLS=http://+:8080
    ports:
      - "5200:8080"
