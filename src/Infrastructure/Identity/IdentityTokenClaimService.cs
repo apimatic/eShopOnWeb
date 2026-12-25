@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 namespace Microsoft.eShopWeb.Infrastructure.Identity;
 
@@ -15,19 +17,24 @@ public class IdentityTokenClaimService : ITokenClaimsService
 {
     private readonly UserManager<ApplicationUser> _userManager;
 
-    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager)
+    private readonly IConfiguration _configuration;
+    private readonly IHostEnvironment _environment;
+
+    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager, IConfiguration configuration, IHostEnvironment environment)
     {
         _userManager = userManager;
+        _configuration = configuration;
+        _environment = environment;
     }
 
     public async Task<string> GetTokenAsync(string userName)
     {
         var tokenHandler = new JwtSecurityTokenHandler();
-        var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+        var key = Encoding.UTF8.GetBytes(JwtSigningKey.Resolve(_configuration, _environment));
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName), new Claim(ClaimTypes.NameIdentifier, user.Id) };
 
         foreach (var role in roles)
         {
