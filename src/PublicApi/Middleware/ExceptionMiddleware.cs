@@ -22,6 +22,21 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (BillingException ex)
+        {
+            var (status, title) = ex.Failure switch
+            {
+                BillingFailure.Rejected => (422, "Billing declined the enrollment."),
+                BillingFailure.Unconfirmed => (409, "Enrollment not confirmed. Check your subscriptions before retrying."),
+                BillingFailure.Unavailable => (503, "Subscription billing is temporarily unavailable."),
+                _ => (502, "Could not confirm the billing response.")
+            };
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        

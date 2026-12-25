@@ -102,6 +102,32 @@ To use the sample with a persistent database, you will need to run its Entity Fr
 
 You can also run the samples in Docker (see below).
 
+### Subscription billing (PublicApi only)
+
+Subscriptions use Maxio Advanced Billing independently of the basket and order checkout. Use a **sandbox** site. From the repository root in PowerShell, import the environment settings into the Development user-secrets store (outside the checkout) and start PublicApi:
+
+```powershell
+@{
+  'Maxio:ApiKey' = $env:MAXIO_API_KEY
+  'Maxio:Subdomain' = $env:MAXIO_SITE_SUBDOMAIN
+  'Maxio:ProductFamilyHandle' = $env:MAXIO_DEFAULT_PRODUCT_FAMILY
+} | ConvertTo-Json | dotnet user-secrets set --project src/PublicApi
+$env:UseOnlyInMemoryDatabase = 'true'
+$env:DOTNET_ROLL_FORWARD = 'Major'
+dotnet run --project src/PublicApi --launch-profile PublicApi
+```
+
+The `Maxio:` settings take precedence over the corresponding flat environment variables. Set `Maxio:BaseUrl` only to override the derived site address, for instance when testing with a local stub. Never point an override at an untrusted server: it receives the API key.
+
+1. Open `/swagger` on the PublicApi HTTPS address. Call `POST /api/authenticate` with `demouser@microsoft.com` and the sample password from `AuthorizationConstants.DEFAULT_PASSWORD`. In **Authorize**, enter `Bearer ` followed by the returned token. A Web cookie is not sufficient.
+2. `GET /api/subscription-plans` lists the configured family's available products. Pick a `handle` from `plans`.
+3. `POST /api/subscriptions` with `{"productHandle":"<chosen handle>"}`. This creates a real sandbox enrollment using **remittance** (invoice billing, not an automatic card payment). Expect `201` for a new enrollment and `200` with the same subscription ID when repeated. Prices are in cents; `nextBillingAt` is Maxio's next assessment, falling back to the regular period end.
+4. `GET /api/my-subscriptions` reads the caller's subscriptions from Maxio. To verify isolation, authenticate as the other demo account and use its bearer token instead.
+
+The Identity user ID is the [Maxio customer reference](https://ahshaikh.mintlify.app/api-reference/customers/create-customer). The sample has no personal name fields, so billing records use the label “eShop Shopper” and the account email. The integration returns an existing enrollment for the same shopper and product, including its actual state; it does not reactivate canceled subscriptions. [Duplicate prevention tokens](https://ahshaikh.mintlify.app/about-the-api/duplicate-prevention) protect concurrent writes. On an uncertain response, check the account before retrying. In-memory Identity users get new IDs on restart; Maxio records are **not** deleted. Use persistent Identity and replace the sample JWT key and demo accounts before production deployment.
+
+`dotnet test tests/PublicApiIntegrationTests` exercises the HTTP flow against a simulated Maxio site without live credentials.
+
 ### Configuring the sample to use SQL Server
 
 1. By default, the project uses a real database. If you want an in memory database, you can add in the `appsettings.json` file in the Web folder
