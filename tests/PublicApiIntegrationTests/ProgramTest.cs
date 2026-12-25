@@ -1,5 +1,7 @@
-﻿using Microsoft.AspNetCore.Mvc.Testing;
+﻿using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -7,20 +9,11 @@ namespace PublicApiIntegrationTests;
 [TestClass]
 public class ProgramTest
 {
-    private static WebApplicationFactory<Program> _application = new();
+    private static readonly WebApplicationFactory<Program> Application =
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment("Testing"));
 
-    public static HttpClient NewClient
+    public static HttpClient NewClient => Application.CreateClient(new WebApplicationFactoryClientOptions
     {
-        get
-        {
-            return _application.CreateClient();
-        }
-    }
-
-    [AssemblyInitialize]
-    public static void AssemblyInitialize(TestContext _)
-    {
-        _application = new WebApplicationFactory<Program>();
-
-    }
+        BaseAddress = new Uri("https://localhost")
+    });
 }
