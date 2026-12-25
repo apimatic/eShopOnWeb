@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -51,7 +52,21 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var billingEnabled = builder.Services.AddSubscriptionBilling(builder.Configuration);
+var configuredSigningKey = builder.Configuration["Jwt:SigningKey"];
+if (configuredSigningKey is not null && (string.IsNullOrWhiteSpace(configuredSigningKey) ||
+    Encoding.UTF8.GetByteCount(configuredSigningKey) < 32 || configuredSigningKey == AuthorizationConstants.JWT_SECRET_KEY))
+    throw new InvalidOperationException("Jwt:SigningKey must be a deployment secret of at least 32 bytes.");
+if (billingEnabled && !builder.Environment.IsDevelopment())
+{
+    if (configuredSigningKey is null)
+        throw new InvalidOperationException("Jwt:SigningKey is required when subscription billing is enabled outside Development.");
+    if (builder.Configuration.GetValue<bool>("UseOnlyInMemoryDatabase"))
+        throw new InvalidOperationException("Subscription billing requires durable storage outside Development.");
+}
+var signingKey = new SymmetricSecurityKey(configuredSigningKey is not null ? Encoding.UTF8.GetBytes(configuredSigningKey) :
+    billingEnabled ? System.Security.Cryptography.RandomNumberGenerator.GetBytes(32) : Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY));
+builder.Services.AddSingleton(signingKey);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,9 +78,11 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = false,
-        ValidateAudience = false
+        IssuerSigningKey = signingKey,
+        ValidateIssuer = billingEnabled,
+        ValidIssuer = IdentityTokenClaimService.TokenIssuer,
+        ValidateAudience = billingEnabled,
+        ValidAudience = IdentityTokenClaimService.TokenAudience
     };
 });
 
@@ -139,7 +156,8 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager,
+            app.Environment.IsDevelopment() && identityContext.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory");
     }
     catch (Exception ex)
     {

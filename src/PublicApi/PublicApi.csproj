@@ -31,7 +31,12 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
   </ItemGroup>
 
+  <!-- Build against the same plugin SDK source as the integration contract sheet. -->
+  <PropertyGroup>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)../../../marketplace/plugins/maxio-advanced-billing/sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj</MaxioSdkProject>
+  </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="$(MaxioSdkProject)" />
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
   </ItemGroup>

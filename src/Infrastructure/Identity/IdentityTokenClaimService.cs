@@ -7,27 +7,34 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Microsoft.eShopWeb.Infrastructure.Identity;
 
 public class IdentityTokenClaimService : ITokenClaimsService
 {
-    private readonly UserManager<ApplicationUser> _userManager;
+    public const string TokenIssuer = "eShopOnWeb";
+    public const string TokenAudience = "eShopOnWeb.PublicApi";
 
-    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager)
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly SymmetricSecurityKey _signingKey;
+
+    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager, IConfiguration configuration,
+        SymmetricSecurityKey? signingKey = null)
     {
         _userManager = userManager;
+        _signingKey = signingKey ?? new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
+            configuration["Jwt:SigningKey"] ?? AuthorizationConstants.JWT_SECRET_KEY));
     }
 
     public async Task<string> GetTokenAsync(string userName)
     {
         var tokenHandler = new JwtSecurityTokenHandler();
-        var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        var claims = new List<Claim> { new(ClaimTypes.Name, userName), new(ClaimTypes.NameIdentifier, user.Id) };
 
         foreach (var role in roles)
         {
@@ -37,8 +44,10 @@ public class IdentityTokenClaimService : ITokenClaimsService
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims.ToArray()),
-            Expires = DateTime.UtcNow.AddDays(7),
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+            Issuer = TokenIssuer,
+            Audience = TokenAudience,
+            Expires = DateTime.UtcNow.AddHours(1),
+            SigningCredentials = new SigningCredentials(_signingKey, SecurityAlgorithms.HmacSha256Signature)
         };
         var token = tokenHandler.CreateToken(tokenDescriptor);
         return tokenHandler.WriteToken(token);
