@@ -15,10 +15,15 @@ public class IdentityTokenClaimService : ITokenClaimsService
 {
     private readonly UserManager<ApplicationUser> _userManager;
 
-    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager)
+    private readonly SigningCredentials? _signingCredentials;
+
+    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager, SigningCredentials? signingCredentials = null)
     {
         _userManager = userManager;
+        _signingCredentials = signingCredentials;
     }
+
+    public const string PublicApiIssuer = "eShopOnWeb.PublicApi";
 
     public async Task<string> GetTokenAsync(string userName)
     {
@@ -27,7 +32,11 @@ public class IdentityTokenClaimService : ITokenClaimsService
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, userName),
+            new(ClaimTypes.NameIdentifier, user.Id)
+        };
 
         foreach (var role in roles)
         {
@@ -36,9 +45,11 @@ public class IdentityTokenClaimService : ITokenClaimsService
 
         var tokenDescriptor = new SecurityTokenDescriptor
         {
+            Issuer = _signingCredentials is null ? null : PublicApiIssuer,
+            Audience = _signingCredentials is null ? null : PublicApiIssuer,
             Subject = new ClaimsIdentity(claims.ToArray()),
             Expires = DateTime.UtcNow.AddDays(7),
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+            SigningCredentials = _signingCredentials ?? new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
         };
         var token = tokenHandler.CreateToken(tokenDescriptor);
         return tokenHandler.WriteToken(token);
