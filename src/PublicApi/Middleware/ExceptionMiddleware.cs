@@ -22,9 +22,25 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The client disconnected.
+        }
+        catch (BillingException ex)
+        {
+            var (status, title) = ex.Failure switch
+            {
+                BillingFailure.UnknownPlan => (400, "Select an available subscription plan."),
+                BillingFailure.Rejected => (422, "Billing rejected the enrollment."),
+                BillingFailure.Unavailable => (503, "Billing is temporarily unavailable."),
+                BillingFailure.Timeout => (504, "Billing did not respond in time."),
+                _ => (502, "Unexpected billing response.")
+            };
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
