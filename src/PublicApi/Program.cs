@@ -22,8 +22,40 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Net.Http;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Explicitly map the deployment's Maxio variables into the documented section.
+var maxioEnvironment = new Dictionary<string, string?>();
+foreach (var item in new[] { ("MAXIO_API_KEY", "Maxio:ApiKey"), ("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain"), ("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle") })
+{
+    var value = Environment.GetEnvironmentVariable(item.Item1);
+    if (!string.IsNullOrWhiteSpace(value)) maxioEnvironment[item.Item2] = value;
+}
+builder.Configuration.AddInMemoryCollection(maxioEnvironment);
+var maxio = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxio.ApiKey)) throw new InvalidOperationException("Maxio:ApiKey is required.");
+if (string.IsNullOrWhiteSpace(maxio.ProductFamilyHandle)) throw new InvalidOperationException("Maxio:ProductFamilyHandle is required.");
+if (string.IsNullOrWhiteSpace(maxio.Subdomain) && string.IsNullOrWhiteSpace(maxio.BaseUrl)) throw new InvalidOperationException("Maxio:Subdomain is required when Maxio:BaseUrl is absent.");
+if (!string.IsNullOrWhiteSpace(maxio.BaseUrl) && (!Uri.TryCreate(maxio.BaseUrl, UriKind.Absolute, out var maxioUri) || (maxioUri.Scheme != Uri.UriSchemeHttps && maxioUri.Scheme != Uri.UriSchemeHttp)))
+    throw new InvalidOperationException("Maxio:BaseUrl must be an absolute HTTP(S) URL.");
+builder.Services.AddSingleton(maxio);
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey, Password = "x" };
+    options.Server.Production.Us.Site = maxio.Subdomain;
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+    options.Timeout = TimeSpan.FromSeconds(10);
+    options.Retry = RetryOptions.Disabled();
+    options.Logging = new LoggingOptions { LoggerFactory = NullLoggerFactory.Instance, LogRequestBody = false };
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddScoped<SubscriptionService>();
 
 builder.Services.AddEndpoints();
 
@@ -51,7 +83,10 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var jwtSecret = builder.Configuration["Authentication:JwtSigningKey"];
+if (!builder.Environment.IsDevelopment() && (string.IsNullOrWhiteSpace(jwtSecret) || Encoding.UTF8.GetByteCount(jwtSecret) < 32))
+    throw new InvalidOperationException("Authentication:JwtSigningKey must contain at least 32 bytes outside development.");
+var key = Encoding.UTF8.GetBytes(string.IsNullOrWhiteSpace(jwtSecret) ? AuthorizationConstants.JWT_SECRET_KEY : jwtSecret);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -144,6 +179,7 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "An error occurred seeding the DB.");
+        throw;
     }
 }
 
@@ -160,6 +196,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.

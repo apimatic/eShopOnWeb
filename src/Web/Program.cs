@@ -42,6 +42,9 @@ else{
     });
 }
 
+var jwtSecret = builder.Configuration["Authentication:JwtSigningKey"];
+if (!builder.Environment.IsDevelopment() && (string.IsNullOrWhiteSpace(jwtSecret) || System.Text.Encoding.UTF8.GetByteCount(jwtSecret) < 32))
+    throw new InvalidOperationException("Authentication:JwtSigningKey must contain at least 32 bytes outside development.");
 builder.Services.AddCookieSettings();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
