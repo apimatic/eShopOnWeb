@@ -24,7 +24,7 @@ public class CreateCatalogItemEndpointTest
     public async Task ReturnsNotAuthorizedGivenNormalUserToken()
     {
         var jsonContent = GetValidNewItemJson();
-        var token = ApiTokenHelper.GetNormalUserToken();
+        var token = await ApiTokenHelper.GetNormalUserToken();
         var client = ProgramTest.NewClient;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var response = await client.PostAsync("api/catalog-items", jsonContent);
@@ -36,7 +36,7 @@ public class CreateCatalogItemEndpointTest
     public async Task ReturnsSuccessGivenValidNewItemAndAdminUserToken()
     {
         var jsonContent = GetValidNewItemJson();
-        var adminToken = ApiTokenHelper.GetAdminUserToken();
+        var adminToken = await ApiTokenHelper.GetAdminUserToken();
         var client = ProgramTest.NewClient;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
         var response = await client.PostAsync("api/catalog-items", jsonContent);
