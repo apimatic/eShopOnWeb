@@ -1,50 +1,30 @@
-﻿using Microsoft.eShopWeb.ApplicationCore.Constants;
-using Microsoft.IdentityModel.Tokens;
+using System.Net.Http;
 using System;
-using System.Collections.Generic;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
+using Microsoft.eShopWeb.ApplicationCore.Constants;
+using Microsoft.eShopWeb.PublicApi.AuthEndpoints;
 
-namespace PublicApiIntegrationTests
+namespace PublicApiIntegrationTests;
+
+public static class ApiTokenHelper
 {
-    public class ApiTokenHelper
+    public static string GetAdminUserToken() => GetToken("admin@microsoft.com");
+    public static string GetNormalUserToken() => GetToken("demouser@microsoft.com");
+
+    private static string GetToken(string userName)
     {
-        public static string GetAdminUserToken()
+        using var client = ProgramTest.NewClient;
+        using var content = new StringContent(JsonSerializer.Serialize(new AuthenticateRequest
         {
-            string userName = "admin@microsoft.com";
-            string[] roles = { "Administrators" };
-
-            return CreateToken(userName, roles);
-        }
-
-        public static string GetNormalUserToken()
-        {
-            string userName = "demouser@microsoft.com";
-            string[] roles = { };
-
-            return CreateToken(userName, roles);
-        }
-
-        private static string CreateToken(string userName, string[] roles)
-        {
-            var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
-
-            foreach (var role in roles)
-            {
-                claims.Add(new Claim(ClaimTypes.Role, role));
-            }
-
-            var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
-            var tokenDescriptor = new SecurityTokenDescriptor
-            {
-                Subject = new ClaimsIdentity(claims.ToArray()),
-                Expires = DateTime.UtcNow.AddHours(1),
-                SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
-            };
-            var tokenHandler = new JwtSecurityTokenHandler();
-            var token = tokenHandler.CreateToken(tokenDescriptor);
-            return tokenHandler.WriteToken(token);
-        }
+            Username = userName,
+            Password = AuthorizationConstants.DEFAULT_PASSWORD
+        }), Encoding.UTF8, "application/json");
+        using var response = client.PostAsync("api/authenticate", content).GetAwaiter().GetResult();
+        response.EnsureSuccessStatusCode();
+        var json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        var result = JsonSerializer.Deserialize<AuthenticateResponse>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        if (!result.Result || string.IsNullOrWhiteSpace(result.Token)) throw new InvalidOperationException($"Test login failed: locked={result.IsLockedOut} notAllowed={result.IsNotAllowed}");
+        return result.Token;
     }
 }
