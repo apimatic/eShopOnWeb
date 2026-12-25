@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -68,6 +69,21 @@ builder.Services.AddAuthentication(config =>
         ValidateAudience = false
     };
 });
+builder.Services.AddAuthorization();
+
+builder.Services.AddOptions<MaxioOptions>()
+    .BindConfiguration(MaxioOptions.ConfigurationSection)
+    .Validate(options => options.HasRequiredSettings, "Maxio:ApiKey, Maxio:Subdomain, and Maxio:ProductFamilyHandle must be configured.")
+    .Validate(options => options.HasValidBaseUri, "Maxio:BaseUrl must be an absolute URI when configured.")
+    .ValidateOnStart();
+builder.Services.AddHttpClient<IMaxioAdvancedBillingClient, MaxioAdvancedBillingClient>((serviceProvider, client) =>
+{
+    var maxioOptions = serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MaxioOptions>>().Value;
+    client.BaseAddress = maxioOptions.GetBaseUri();
+    client.Timeout = TimeSpan.FromSeconds(30);
+}).RedactLoggedHeaders(new[] { "Authorization" });
+builder.Services.AddScoped<IMaxioSubscriptionService, MaxioSubscriptionService>();
+builder.Services.AddHttpContextAccessor();
 
 const string CORS_POLICY = "CorsPolicy";
 builder.Services.AddCors(options =>
@@ -160,6 +176,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
