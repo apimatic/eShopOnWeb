@@ -31,6 +31,15 @@ namespace Microsoft.eShopWeb.Infrastructure.Data.Migrations
             modelBuilder.HasSequence("catalog_type_hilo")
                 .IncrementsBy(10);
 
+            modelBuilder.Entity("Microsoft.eShopWeb.Infrastructure.Data.BillingClaim", b =>
+                {
+                    b.Property<string>("Key").HasMaxLength(450).HasColumnType("nvarchar(450)");
+                    b.Property<string>("Reference").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<bool>("Resolved").HasColumnType("bit");
+                    b.HasKey("Key");
+                    b.ToTable("BillingClaims");
+                });
+
             modelBuilder.Entity("Microsoft.eShopWeb.ApplicationCore.Entities.BasketAggregate.Basket", b =>
                 {
                     b.Property<int>("Id")
