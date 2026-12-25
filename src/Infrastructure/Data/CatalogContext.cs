@@ -18,10 +18,22 @@ public class CatalogContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<BasketItem> BasketItems { get; set; }
+    public DbSet<MaxioSubscriptionMapping> MaxioSubscriptionMappings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        builder.Entity<MaxioSubscriptionMapping>(entity =>
+        {
+            entity.ToTable("MaxioSubscriptionMappings");
+            entity.HasKey(mapping => mapping.Id);
+            entity.Property(mapping => mapping.UserId).HasMaxLength(450).IsRequired();
+            entity.Property(mapping => mapping.ProductHandle).HasMaxLength(255).IsRequired();
+            entity.Property(mapping => mapping.State).HasMaxLength(50).IsRequired();
+            entity.Property(mapping => mapping.Reference).HasMaxLength(500);
+            entity.Property(mapping => mapping.ConcurrencyToken).IsConcurrencyToken();
+            entity.HasIndex(mapping => new { mapping.UserId, mapping.ProductHandle }).IsUnique();
+        });
     }
 }
