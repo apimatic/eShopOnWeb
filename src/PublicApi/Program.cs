@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -20,12 +21,87 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
+using Microsoft.eShopWeb.PublicApi.Maxio;
+using System.Net.Sockets;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var maxioValues = new Dictionary<string, string?>
+{
+    ["Maxio:ApiKey"] = builder.Configuration["Maxio:ApiKey"] ?? builder.Configuration["MAXIO_API_KEY"],
+    ["Maxio:Subdomain"] = builder.Configuration["Maxio:Subdomain"] ?? builder.Configuration["MAXIO_SITE_SUBDOMAIN"],
+    ["Maxio:ProductFamilyHandle"] = builder.Configuration["Maxio:ProductFamilyHandle"] ?? builder.Configuration["MAXIO_DEFAULT_PRODUCT_FAMILY"],
+    ["Maxio:BaseUrl"] = builder.Configuration["Maxio:BaseUrl"]
+};
+builder.Configuration.AddInMemoryCollection(maxioValues);
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+ValidateMaxioSettings(maxioSettings);
+
+var maxioRegion = builder.Configuration["MAXIO_ENVIRONMENT"]?.Trim().ToUpperInvariant();
+if (maxioRegion is not ("US" or "EU"))
+{
+    throw new InvalidOperationException("MAXIO_ENVIRONMENT must be set to US or EU.");
+}
+
+builder.Services.AddSingleton(maxioSettings);
+builder.Services.AddTransient<MaxioWriteOnceHandler>();
+builder.Services.AddScoped<MaxioSubscriptionService>();
+using var maxioLoggerFactory = LoggerFactory.Create(logging =>
+{
+    logging.AddConsole();
+    logging.SetMinimumLevel(LogLevel.Information);
+});
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey, Password = "x" };
+    options.Timeout = TimeSpan.FromSeconds(3);
+    options.Retry = new RetryOptions
+    {
+        MaxRetries = 1,
+        Delay = TimeSpan.FromMilliseconds(200),
+        BackoffFactor = 1,
+        MaxJitter = TimeSpan.FromMilliseconds(100)
+    };
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        LoggerFactory = maxioLoggerFactory
+    };
+
+    if (maxioRegion == "EU")
+    {
+        options.Environment = ServerEnvironment.Eu;
+        options.Server.Production.Eu.Site = maxioSettings.Subdomain;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            options.Server.Production.Eu.BaseUrl = maxioSettings.BaseUrl;
+        }
+    }
+    else
+    {
+        options.Environment = ServerEnvironment.Us;
+        options.Server.Production.Us.Site = maxioSettings.Subdomain;
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        {
+            options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        }
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+})
+.AddHttpMessageHandler<MaxioWriteOnceHandler>();
+
 builder.Services.AddEndpoints();
+builder.Services.AddHttpContextAccessor();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -44,6 +120,7 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddAuthorization();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -160,6 +237,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -177,5 +255,29 @@ app.MapEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
+
+static void ValidateMaxioSettings(MaxioSettings settings)
+{
+    if (string.IsNullOrWhiteSpace(settings.ApiKey))
+    {
+        throw new InvalidOperationException("Maxio:ApiKey is required.");
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.Subdomain))
+    {
+        throw new InvalidOperationException("Maxio:Subdomain is required.");
+    }
+
+    if (string.IsNullOrWhiteSpace(settings.ProductFamilyHandle))
+    {
+        throw new InvalidOperationException("Maxio:ProductFamilyHandle is required.");
+    }
+
+    if (!string.IsNullOrWhiteSpace(settings.BaseUrl) &&
+        !Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out _))
+    {
+        throw new InvalidOperationException("Maxio:BaseUrl must be an absolute URI when set.");
+    }
+}
 
 public partial class Program { }
