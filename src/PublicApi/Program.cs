@@ -22,8 +22,43 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Configuration section values can come from user-secrets, standard configuration,
+// or the sandbox's legacy environment variable names.
+foreach (var (keyName, environmentName) in new[] {
+    ("ApiKey", "MAXIO_API_KEY"), ("Subdomain", "MAXIO_SITE_SUBDOMAIN"),
+    ("ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY") })
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[$"Maxio:{keyName}"]))
+        builder.Configuration[$"Maxio:{keyName}"] = Environment.GetEnvironmentVariable(environmentName);
+}
+var maxio = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxio.ApiKey) || string.IsNullOrWhiteSpace(maxio.ProductFamilyHandle) ||
+    (string.IsNullOrWhiteSpace(maxio.Subdomain) && string.IsNullOrWhiteSpace(maxio.BaseUrl)))
+    throw new InvalidOperationException("Maxio:ApiKey, Maxio:ProductFamilyHandle, and Maxio:Subdomain or Maxio:BaseUrl are required.");
+builder.Services.AddSingleton(maxio);
+builder.Services.AddSingleton(sp =>
+{
+    var options = new MaxioAdvancedBillingClientOptions
+    {
+        BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey, Password = "x" },
+        Timeout = TimeSpan.FromSeconds(15),
+        Retry = RetryOptions.Disabled(),
+        Logging = new LoggingOptions { LoggerFactory = sp.GetRequiredService<ILoggerFactory>(), LogRequestBody = false }
+    };
+    options.Server.Production.Us.Site = maxio.Subdomain;
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+    var handler = new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
+    return new MaxioAdvancedBillingClient(new System.Net.Http.HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan }, options);
+});
+builder.Services.AddScoped<SubscriptionService>();
+builder.Services.AddHostedService<BillingReconciler>();
 
 builder.Services.AddEndpoints();
 
@@ -51,7 +86,7 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var key = TokenSigningKey.Resolve(builder.Configuration, builder.Environment);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -139,11 +174,12 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager, app.Environment.IsDevelopment());
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "An error occurred seeding the DB.");
+        throw;
     }
 }
 
@@ -160,6 +196,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
