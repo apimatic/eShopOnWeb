@@ -15,7 +15,12 @@ public class OrderItemConfiguration : IEntityTypeConfiguration<OrderItem>
             io.Property(cio => cio.ProductName)
                 .HasMaxLength(50)
                 .IsRequired();
+
+            io.Property(cio => cio.PictureUri)
+                .IsRequired(false);
         });
+
+        builder.Navigation(oi => oi.ItemOrdered).IsRequired(false);
 
         builder.Property(oi => oi.UnitPrice)
             .IsRequired(true)

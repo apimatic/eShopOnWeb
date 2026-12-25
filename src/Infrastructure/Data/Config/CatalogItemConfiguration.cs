@@ -18,6 +18,10 @@ public class CatalogItemConfiguration : IEntityTypeConfiguration<CatalogItem>
             .IsRequired(true)
             .HasMaxLength(50);
 
+        // Keep the existing SQL column nullable; this integration does not migrate catalog data.
+        builder.Property(ci => ci.Description)
+            .IsRequired(false);
+
         builder.Property(ci => ci.Price)
             .IsRequired(true)
             .HasColumnType("decimal(18,2)");
