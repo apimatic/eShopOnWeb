@@ -13,11 +13,16 @@ namespace Microsoft.eShopWeb.Infrastructure.Identity;
 
 public class IdentityTokenClaimService : ITokenClaimsService
 {
-    private readonly UserManager<ApplicationUser> _userManager;
+    public const string ApiIssuer = "eShopOnWeb";
+    public const string ApiAudience = "eShopOnWeb.PublicApi";
 
-    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager)
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly SigningCredentials? _credentials;
+
+    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager, SigningCredentials? credentials = null)
     {
         _userManager = userManager;
+        _credentials = credentials;
     }
 
     public async Task<string> GetTokenAsync(string userName)
@@ -27,7 +32,7 @@ public class IdentityTokenClaimService : ITokenClaimsService
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName), new Claim(ClaimTypes.NameIdentifier, user.Id) };
 
         foreach (var role in roles)
         {
@@ -37,8 +42,10 @@ public class IdentityTokenClaimService : ITokenClaimsService
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims.ToArray()),
-            Expires = DateTime.UtcNow.AddDays(7),
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+            Issuer = ApiIssuer,
+            Audience = ApiAudience,
+            Expires = DateTime.UtcNow.AddMinutes(30),
+            SigningCredentials = _credentials ?? new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
         };
         var token = tokenHandler.CreateToken(tokenDescriptor);
         return tokenHandler.WriteToken(token);

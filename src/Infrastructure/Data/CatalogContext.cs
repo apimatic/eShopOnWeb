@@ -23,5 +23,19 @@ public class CatalogContext : DbContext
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        builder.Entity<Billing.BillingWriteClaim>(claim =>
+        {
+            claim.ToTable("BillingWriteClaims");
+            claim.HasKey(x => x.Reference);
+            claim.Property(x => x.Reference).HasMaxLength(72);
+            claim.Property(x => x.CustomerReference).HasMaxLength(72).IsRequired();
+            claim.Property(x => x.Site).HasMaxLength(64).IsRequired();
+            claim.Property(x => x.FamilyHandle).HasMaxLength(255);
+            claim.Property(x => x.PlanHandle).HasMaxLength(255);
+            claim.Property(x => x.ProviderId).IsConcurrencyToken();
+            claim.Property(x => x.DispatchId).IsConcurrencyToken();
+            claim.HasIndex(x => new { x.Site, x.ProviderId, x.LastCheckedAt });
+            claim.HasIndex(x => x.CustomerReference);
+        });
     }
 }

@@ -58,6 +58,12 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
                            .AddDefaultTokenProviders();
 
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+if (builder.Configuration["Jwt:SigningKey"] is { } signingSecret)
+{
+    builder.Services.AddSingleton(new Microsoft.IdentityModel.Tokens.SigningCredentials(
+        new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(System.Text.Encoding.UTF8.GetBytes(signingSecret)),
+        Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256Signature));
+}
 builder.Configuration.AddEnvironmentVariables();
 builder.Services.AddCoreServices(builder.Configuration);
 builder.Services.AddWebServices(builder.Configuration);

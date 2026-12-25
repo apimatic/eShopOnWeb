@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Security.Cryptography;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -14,6 +15,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.CatalogBrandEndpoints;
+using Microsoft.eShopWeb.PublicApi.CatalogItemEndpoints;
+using Microsoft.eShopWeb.PublicApi.CatalogTypeEndpoints;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,11 +26,16 @@ using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
-using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddEndpoints();
+builder.Services.AddTransient<CatalogBrandListEndpoint>();
+builder.Services.AddTransient<CatalogTypeListEndpoint>();
+builder.Services.AddTransient<CatalogItemGetByIdEndpoint>();
+builder.Services.AddTransient<CatalogItemListPagedEndpoint>();
+builder.Services.AddTransient<CreateCatalogItemEndpoint>();
+builder.Services.AddTransient<DeleteCatalogItemEndpoint>();
+builder.Services.AddTransient<UpdateCatalogItemEndpoint>();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -51,21 +61,34 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
-builder.Services.AddAuthentication(config =>
+builder.Services.AddSubscriptionBilling();
+builder.Services.AddSingleton(sp =>
 {
-    config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
-})
-.AddJwtBearer(config =>
+    var billingEnabled = sp.GetRequiredService<BillingConfiguration>().Enabled;
+    var signingSecret = sp.GetRequiredService<IConfiguration>()["Jwt:SigningKey"];
+    if ((signingSecret is not null && (string.IsNullOrWhiteSpace(signingSecret) || Encoding.UTF8.GetByteCount(signingSecret) < 32)) ||
+        (billingEnabled && signingSecret == AuthorizationConstants.JWT_SECRET_KEY) ||
+        (billingEnabled && !sp.GetRequiredService<IHostEnvironment>().IsDevelopment() && signingSecret is null))
+        throw new InvalidOperationException("Configure Jwt:SigningKey with a private key of at least 32 bytes.");
+
+    var key = new SymmetricSecurityKey(signingSecret is not null ? Encoding.UTF8.GetBytes(signingSecret)
+        : billingEnabled ? RandomNumberGenerator.GetBytes(32)
+        : Encoding.UTF8.GetBytes(AuthorizationConstants.JWT_SECRET_KEY));
+    return new SigningCredentials(key, SecurityAlgorithms.HmacSha256Signature);
+});
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).Configure<SigningCredentials, BillingConfiguration>((options, credentials, billing) =>
 {
-    config.RequireHttpsMetadata = false;
-    config.SaveToken = true;
-    config.TokenValidationParameters = new TokenValidationParameters
+    options.SaveToken = true;
+    options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = false,
-        ValidateAudience = false
+        IssuerSigningKey = credentials.Key,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
+        ValidateIssuer = billing.Enabled,
+        ValidIssuer = IdentityTokenClaimService.ApiIssuer,
+        ValidateAudience = billing.Enabled,
+        ValidAudience = IdentityTokenClaimService.ApiAudience
     };
 });
 
@@ -123,6 +146,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<SigningCredentials>(); // Validate billing and signing configuration before serving.
 
 app.Logger.LogInformation("PublicApi App created...");
 
@@ -160,6 +184,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -173,7 +198,13 @@ app.UseSwaggerUI(c =>
 });
 
 app.MapControllers();
-app.MapEndpoints();
+app.Services.GetRequiredService<CatalogBrandListEndpoint>().AddRoute(app);
+app.Services.GetRequiredService<CatalogTypeListEndpoint>().AddRoute(app);
+app.Services.GetRequiredService<CatalogItemGetByIdEndpoint>().AddRoute(app);
+app.Services.GetRequiredService<CatalogItemListPagedEndpoint>().AddRoute(app);
+app.Services.GetRequiredService<CreateCatalogItemEndpoint>().AddRoute(app);
+app.Services.GetRequiredService<DeleteCatalogItemEndpoint>().AddRoute(app);
+app.Services.GetRequiredService<UpdateCatalogItemEndpoint>().AddRoute(app);
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
