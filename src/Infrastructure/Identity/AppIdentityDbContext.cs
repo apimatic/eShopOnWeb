@@ -11,11 +11,16 @@ public class AppIdentityDbContext : IdentityDbContext<ApplicationUser>
     {
     }
 
+    public DbSet<SubscriptionEnrollment> SubscriptionEnrollments => Set<SubscriptionEnrollment>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
-        // Customize the ASP.NET Identity model and override the defaults if needed.
-        // For example, you can rename the ASP.NET Identity table names and more.
-        // Add your customizations after calling base.OnModelCreating(builder);
+        builder.Entity<SubscriptionEnrollment>(enrollment =>
+        {
+            enrollment.HasKey(x => x.Key);
+            enrollment.Property(x => x.Key).HasMaxLength(64).IsUnicode(false);
+            enrollment.Property(x => x.Token).IsConcurrencyToken();
+        });
     }
 }

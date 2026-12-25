@@ -102,6 +102,8 @@ To use the sample with a persistent database, you will need to run its Entity Fr
 
 You can also run the samples in Docker (see below).
 
+To try recurring billing without changing the basket or checkout flow, follow the [PublicApi Maxio subscription guide](src/PublicApi/README.md#subscription-billing-maxio-advanced-billing).
+
 ### Configuring the sample to use SQL Server
 
 1. By default, the project uses a real database. If you want an in memory database, you can add in the `appsettings.json` file in the Web folder
