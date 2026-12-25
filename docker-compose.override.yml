@@ -4,6 +4,7 @@ services:
    environment:
      - ASPNETCORE_ENVIRONMENT=Docker
      - ASPNETCORE_URLS=http://+:8080
+     - Authentication__JwtSigningKey
    ports:
      - "5106:8080"
    volumes:
@@ -13,6 +14,11 @@ services:
    environment:
      - ASPNETCORE_ENVIRONMENT=Docker
      - ASPNETCORE_URLS=http://+:8080
+     - Authentication__JwtSigningKey
+     - MAXIO_API_KEY
+     - MAXIO_SITE_SUBDOMAIN
+     - MAXIO_DEFAULT_PRODUCT_FAMILY
+     - Maxio__BaseUrl
    ports:
      - "5200:8080"
    volumes:

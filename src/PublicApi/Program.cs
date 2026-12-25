@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -26,10 +27,15 @@ using MinimalApi.Endpoint.Extensions;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
+builder.Services.AddSubscriptionBilling(builder.Configuration);
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddEnvironmentVariables();
 builder.Logging.AddConsole();
+
+// Initialized once after host configuration is complete and before the app starts serving requests.
+byte[] key = Array.Empty<byte>();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
@@ -43,7 +49,8 @@ builder.Services.Configure<CatalogSettings>(builder.Configuration);
 var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new CatalogSettings();
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
-builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddScoped<ITokenClaimsService>(services =>
+    new IdentityTokenClaimService(services.GetRequiredService<UserManager<ApplicationUser>>(), key));
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -51,7 +58,6 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -83,7 +89,6 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
-builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -124,6 +129,28 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+// Set Authentication__JwtSigningKey through a secret provider in both PublicApi and Web.
+// The public sample key is allowed only in Development and must never protect real identities.
+var signingKey = app.Configuration["Authentication:JwtSigningKey"];
+if (string.IsNullOrWhiteSpace(signingKey))
+{
+    if (!app.Environment.IsDevelopment())
+        throw new InvalidOperationException("Authentication:JwtSigningKey is required outside Development.");
+
+    signingKey = AuthorizationConstants.JWT_SECRET_KEY;
+}
+
+var usingSampleKey = signingKey == AuthorizationConstants.JWT_SECRET_KEY;
+if (usingSampleKey && !app.Environment.IsDevelopment())
+    throw new InvalidOperationException("The sample JWT signing key is permitted only in Development.");
+
+key = Encoding.UTF8.GetBytes(signingKey);
+if (key.Length < 32)
+    throw new InvalidOperationException("Authentication:JwtSigningKey must be at least 32 UTF-8 bytes.");
+
+if (usingSampleKey)
+    app.Logger.LogWarning("PublicApi is using the public sample JWT signing key; use it only for local Development, never for real identities.");
+
 app.Logger.LogInformation("PublicApi App created...");
 
 app.Logger.LogInformation("Seeding Database...");
@@ -139,11 +166,12 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager, app.Environment.IsDevelopment());
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "An error occurred seeding the DB.");
+        if (!app.Environment.IsDevelopment()) throw;
     }
 }
 
