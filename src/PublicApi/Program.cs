@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -24,6 +25,17 @@ using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// The sandbox variable names are aliases for the application's Maxio section.
+var maxioAliases = new Dictionary<string, string?>();
+foreach (var pair in new[] { ("MAXIO_API_KEY", "Maxio:ApiKey"), ("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain"), ("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle") })
+{
+    var value = Environment.GetEnvironmentVariable(pair.Item1);
+    if (!string.IsNullOrWhiteSpace(value)) maxioAliases[pair.Item2] = value;
+}
+builder.Configuration.AddInMemoryCollection(maxioAliases);
+builder.Configuration.AddEnvironmentVariables();
+builder.Services.AddSubscriptionBilling(builder.Configuration);
 
 builder.Services.AddEndpoints();
 
@@ -51,7 +63,10 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var signingKey = builder.Configuration["Jwt:SigningKey"];
+if (string.IsNullOrWhiteSpace(signingKey) || Encoding.UTF8.GetByteCount(signingKey) < 32)
+    throw new InvalidOperationException("Jwt:SigningKey must contain at least 32 bytes.");
+var key = Encoding.UTF8.GetBytes(signingKey);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -139,11 +154,12 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager, app.Environment.IsDevelopment());
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "An error occurred seeding the DB.");
+        throw;
     }
 }
 
@@ -160,6 +176,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
