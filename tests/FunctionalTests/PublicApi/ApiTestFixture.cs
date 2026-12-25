@@ -1,11 +1,13 @@
 ﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.PublicApi.AuthEndpoints;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using System.Collections.Generic;
 
 namespace Microsoft.eShopWeb.FunctionalTests.PublicApi;
 
@@ -16,6 +18,14 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+        builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Maxio:ApiKey"] = "test-key",
+                ["Maxio:Subdomain"] = "test-site",
+                ["Maxio:ProductFamilyHandle"] = "test-family",
+                ["Maxio:BaseUrl"] = "https://maxio.test"
+            }));
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>
