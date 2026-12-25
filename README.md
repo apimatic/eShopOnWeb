@@ -26,6 +26,58 @@ The **eShopOnWeb** sample is related to the [eShopOnContainers](https://github.c
 
 The goal for this sample is to demonstrate some of the principles and patterns described in the [eBook](https://aka.ms/webappebook). It is not meant to be an eCommerce reference application, and as such it does not implement many features that would be obvious and/or essential to a real eCommerce application.
 
+## Subscription billing (PublicApi)
+
+Subscription billing is separate from the basket/order flow. Maxio Advanced Billing is the billing system of record. Plans and subscriptions are read from Maxio; local SQL claims prevent concurrent duplicate customer/subscription writes and help reconcile uncertain responses.
+
+**Billing terms:** signup uses manual invoicing, not a card. It creates a real amount due; it does **not** mean the invoice was paid. The plan response discloses these terms and subscription creation requires `acceptInvoice: true`. Returned subscription state, balance, collection method and next billing date are provider values; do not infer payment from subscription state.
+
+### Local sandbox setup
+
+1. Install the Maxio Advanced Billing plugin and the .NET 10 SDK (the app targets .NET 8). The generated SDK is referenced from the plugin, not copied into this repository. The default project reference expects the plugin in the `marketplace/plugins/maxio-advanced-billing` directory next to the repository. If it lives elsewhere, set the MSBuild property `MaxioSdkProjectPath` to the full path of the plugin's `sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj` for restore/build/run. Every developer and CI machine needs that SDK source.
+2. Set sandbox environment variables `MAXIO_API_KEY`, `MAXIO_SITE_SUBDOMAIN`, and `MAXIO_DEFAULT_PRODUCT_FAMILY`. Never put their values in the repository. The API maps these to `Maxio:ApiKey`, `Maxio:Subdomain`, and `Maxio:ProductFamilyHandle`. Alternatively supply those section keys with .NET user-secrets or a production secret store. `Maxio:BaseUrl` is optional; if configured it overrides the SDK base address. Use an HTTPS URL (loopback HTTP is allowed for tests). In Development, writes are refused unless Maxio reports that the site is a test site.
+3. For a fresh **local-only** setup, load these settings and generate a JWT signing key into user-secrets (this replaces any existing JWT key and invalidates old tokens):
+
+   ```bash
+   python - <<'PY'
+   import json, os, secrets, subprocess
+   values = {
+       'Maxio:ApiKey': os.environ['MAXIO_API_KEY'],
+       'Maxio:Subdomain': os.environ['MAXIO_SITE_SUBDOMAIN'],
+       'Maxio:ProductFamilyHandle': os.environ['MAXIO_DEFAULT_PRODUCT_FAMILY'],
+       'Authentication:Jwt:SigningKey': secrets.token_urlsafe(48),
+       'Authentication:Jwt:Issuer': 'eshop-local',
+       'Authentication:Jwt:Audience': 'eshop-public-api',
+   }
+   subprocess.run(['dotnet', 'user-secrets', 'set', '--project', 'src/PublicApi/PublicApi.csproj'],
+                  input=json.dumps(values), text=True, check=True)
+   PY
+   ```
+
+   Configure the same JWT keys in the Web host if it must issue tokens accepted by PublicApi. Production must use a securely generated shared signing key and matching issuer/audience from a secret store; old sample-key tokens no longer work. Development-only sample accounts must never be used in production. Existing deployments must remove any previously seeded sample accounts themselves.
+4. From the repository root, start only PublicApi, using a port in your assigned block:
+
+   ```bash
+   export ASPNETCORE_ENVIRONMENT=Development UseOnlyInMemoryDatabase=true DOTNET_ROLL_FORWARD=Major
+   dotnet dev-certs https --check --trust
+   dotnet run --project src/PublicApi --no-launch-profile --urls "https://localhost:$((APP_PORT_BLOCK_BASE+3))"
+   ```
+
+   In-memory storage is **for sandbox demonstrations only**. It loses Identity IDs and billing claims on restart, so it cannot prevent duplicate subscriptions across restarts. Production requires the existing shared SQL Server catalog and Identity databases and the catalog migration `AddBillingClaims`; do not run the in-memory mode for real billing.
+5. In another terminal, authenticate to PublicApi and keep the token in memory (the development sample password is `Pass@word1`):
+
+   ```bash
+   API="https://localhost:$((APP_PORT_BLOCK_BASE+3))"
+   TOKEN=$(curl -sS "$API/api/authenticate" -H 'Content-Type: application/json' \
+     -d '{"username":"demouser@microsoft.com","password":"Pass@word1"}' | python -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+   curl -sS "$API/api/subscription-plans" -H "Authorization: Bearer $TOKEN"
+   curl -sS "$API/api/subscriptions" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"productHandle":"eshop-pro","firstName":"Demo","lastName":"Shopper","acceptInvoice":true}'
+   curl -sS "$API/api/my-subscriptions" -H "Authorization: Bearer $TOKEN"
+   ```
+
+   Substitute a handle returned by the plan endpoint. Repeating the same request for the same user and plan returns the existing subscription; repurchase after cancellation and multiple subscriptions to the same plan are not supported. `202`/`pending` means the provider outcome is not yet known. The recovery worker re-reads Maxio; it never blindly repeats a write. An unresolved claim may require operator investigation. List responses expose `isPartial` and `nextPage` when more results remain. Operators can inspect unresolved rows in the catalog database with `SELECT Kind, State, CreatedAt, Reference FROM BillingClaims WHERE State <> 'Complete' ORDER BY CreatedAt`; do not delete or retry a claim until its provider outcome is resolved.
+
 > ### VERSIONS
 > #### The `main` branch is currently running ASP.NET Core 8.0.
 > #### Older versions are tagged.

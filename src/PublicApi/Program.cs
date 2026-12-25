@@ -1,12 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using System.IdentityModel.Tokens.Jwt;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading.Tasks;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
-using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
@@ -14,6 +16,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,14 +24,25 @@ using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
-using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddEndpoints();
-
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddEnvironmentVariables();
+// Map the supplied deployment variable names onto the same Maxio configuration keys.
+// Explicit section settings (including user-secrets and Maxio__... variables) win.
+foreach (var (key, variable) in new[]
+{
+    ("Maxio:ApiKey", "MAXIO_API_KEY"),
+    ("Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN"),
+    ("Maxio:ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY")
+})
+{
+    var value = Environment.GetEnvironmentVariable(variable);
+    if (string.IsNullOrWhiteSpace(builder.Configuration[key]) && !string.IsNullOrWhiteSpace(value))
+        builder.Configuration[key] = value;
+}
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -44,6 +58,10 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddMaxioBilling(builder.Configuration);
+builder.Services.AddScoped<BillingClaimStore>();
+builder.Services.AddScoped<SubscriptionService>();
+builder.Services.AddHostedService<BillingRecoveryWorker>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -51,7 +69,9 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var jwtSettings = JwtSettings.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(jwtSettings);
+builder.Services.AddSingleton<Func<JwtSettings>>(sp => () => sp.GetRequiredService<JwtSettings>());
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -60,12 +80,42 @@ builder.Services.AddAuthentication(config =>
 {
     config.RequireHttpsMetadata = false;
     config.SaveToken = true;
+    config.MapInboundClaims = false;
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = false,
-        ValidateAudience = false
+        IssuerSigningKey = jwtSettings.SigningKey,
+        RequireSignedTokens = true,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
+        ValidateIssuer = true,
+        ValidIssuer = jwtSettings.Issuer,
+        ValidateAudience = true,
+        ValidAudience = jwtSettings.Audience,
+        IgnoreTrailingSlashWhenValidatingAudience = false,
+        RequireExpirationTime = true,
+        ValidateLifetime = true,
+        ClockSkew = TimeSpan.Zero,
+        NameClaimType = JwtRegisteredClaimNames.UniqueName,
+        RoleClaimType = "role"
+    };
+    config.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = context =>
+        {
+            var subjects = context.Principal?.FindAll(JwtRegisteredClaimNames.Sub).ToArray();
+            if (subjects == null || subjects.Length != 1 || string.IsNullOrWhiteSpace(subjects[0].Value) ||
+                context.Principal!.HasClaim(c => c.Type == ClaimTypes.NameIdentifier) ||
+                context.Principal.Identity is not ClaimsIdentity identity)
+            {
+                context.Fail("A single non-empty subject is required.");
+            }
+            else
+            {
+                // The stable ID is signed as sub; expose it under the Identity claim type too.
+                identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, subjects[0].Value));
+            }
+            return Task.CompletedTask;
+        }
     };
 });
 
@@ -83,7 +133,6 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
-builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -139,7 +188,7 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager, app.Environment.IsDevelopment());
     }
     catch (Exception ex)
     {
@@ -160,6 +209,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
@@ -173,7 +223,18 @@ app.UseSwaggerUI(c =>
 });
 
 app.MapControllers();
-app.MapEndpoints();
+// Register this application's endpoint classes explicitly instead of scanning every
+// loaded assembly (some provider assemblies cannot be safely reflected over).
+ActivatorUtilities.CreateInstance<Microsoft.eShopWeb.PublicApi.CatalogBrandEndpoints.CatalogBrandListEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<Microsoft.eShopWeb.PublicApi.CatalogTypeEndpoints.CatalogTypeListEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<Microsoft.eShopWeb.PublicApi.CatalogItemEndpoints.CatalogItemGetByIdEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<Microsoft.eShopWeb.PublicApi.CatalogItemEndpoints.CatalogItemListPagedEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<Microsoft.eShopWeb.PublicApi.CatalogItemEndpoints.CreateCatalogItemEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<Microsoft.eShopWeb.PublicApi.CatalogItemEndpoints.UpdateCatalogItemEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<Microsoft.eShopWeb.PublicApi.CatalogItemEndpoints.DeleteCatalogItemEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<SubscriptionPlansEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<MySubscriptionsEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<CreateSubscriptionEndpoint>(app.Services).AddRoute(app);
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();
