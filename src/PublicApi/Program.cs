@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -20,12 +21,54 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Servers;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using Microsoft.eShopWeb.PublicApi.SubscriptionBilling;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
+builder.Services.AddHttpContextAccessor();
+
+builder.Services.AddOptions<MaxioConfiguration>()
+    .Bind(builder.Configuration.GetSection(MaxioConfiguration.SectionName))
+    .ValidateDataAnnotations()
+    .Validate(
+        settings => MaxioConfiguration.IsValidBaseUrl(settings.BaseUrl),
+        "Maxio:BaseUrl must be an absolute HTTPS URL when configured.")
+    .ValidateOnStart();
+
+builder.Services.AddSingleton<AsyncKeyedLock>();
+builder.Services.AddScoped<MaxioSubscriptionService>();
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    var settings = builder.Configuration.GetSection(MaxioConfiguration.SectionName).Get<MaxioConfiguration>()
+        ?? new MaxioConfiguration();
+
+    options.Environment = ServerEnvironment.Us;
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = settings.ApiKey!,
+        Password = "x"
+    };
+    options.Server.Production.Us.Site = settings.Subdomain!;
+    if (settings.BaseUrl is not null)
+    {
+        options.Server.Production.Us.BaseUrl = settings.BaseUrl!;
+    }
+
+    options.Timeout = TimeSpan.FromSeconds(10);
+    options.Logging = options.Logging with { LogRequestBody = false };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -160,6 +203,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
