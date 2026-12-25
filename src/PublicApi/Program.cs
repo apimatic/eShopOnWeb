@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -13,7 +12,11 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.CatalogBrandEndpoints;
+using Microsoft.eShopWeb.PublicApi.CatalogItemEndpoints;
+using Microsoft.eShopWeb.PublicApi.CatalogTypeEndpoints;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -21,11 +24,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
-using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
-
-builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -51,7 +51,12 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var sandboxOnly = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
+var billingConfigured = BillingConfiguration.AddBilling(builder.Services, builder.Configuration, sandboxOnly);
+if (billingConfigured && !sandboxOnly && builder.Configuration.GetValue<bool>("UseOnlyInMemoryDatabase"))
+    throw new System.InvalidOperationException("Subscription billing requires durable Identity storage outside development/testing.");
+var signing = JwtSigningSettings.FromConfiguration(builder.Configuration, billingConfigured, sandboxOnly);
+builder.Services.AddSingleton(signing);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,9 +68,11 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = false,
-        ValidateAudience = false
+        IssuerSigningKey = signing.Key,
+        ValidateIssuer = signing.Issuer is not null,
+        ValidIssuer = signing.Issuer,
+        ValidateAudience = signing.Audience is not null,
+        ValidAudience = signing.Audience
     };
 });
 
@@ -173,7 +180,15 @@ app.UseSwaggerUI(c =>
 });
 
 app.MapControllers();
-app.MapEndpoints();
+// Map known endpoints instead of scanning unrelated assemblies loaded into the process.
+ActivatorUtilities.CreateInstance<CatalogBrandListEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<CatalogTypeListEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<CatalogItemGetByIdEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<CatalogItemListPagedEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<CreateCatalogItemEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<UpdateCatalogItemEndpoint>(app.Services).AddRoute(app);
+ActivatorUtilities.CreateInstance<DeleteCatalogItemEndpoint>(app.Services).AddRoute(app);
+app.MapSubscriptionEndpoints();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();

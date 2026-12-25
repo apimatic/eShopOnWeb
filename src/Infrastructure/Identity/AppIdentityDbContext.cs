@@ -14,8 +14,15 @@ public class AppIdentityDbContext : IdentityDbContext<ApplicationUser>
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
-        // Customize the ASP.NET Identity model and override the defaults if needed.
-        // For example, you can rename the ASP.NET Identity table names and more.
-        // Add your customizations after calling base.OnModelCreating(builder);
+        builder.Entity<BillingClaim>(claim =>
+        {
+            claim.ToTable("BillingClaims");
+            claim.HasKey(row => row.Reference);
+            claim.Property(row => row.Reference).HasMaxLength(80);
+            claim.Property(row => row.OwnerScope).HasMaxLength(64).IsRequired();
+            claim.Property(row => row.PlanHandle).HasMaxLength(255);
+            claim.Property(row => row.ProviderId).IsConcurrencyToken();
+            claim.HasIndex(row => row.OwnerScope);
+        });
     }
 }
