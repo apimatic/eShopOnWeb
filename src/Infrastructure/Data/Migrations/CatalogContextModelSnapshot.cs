@@ -31,6 +31,14 @@ namespace Microsoft.eShopWeb.Infrastructure.Data.Migrations
             modelBuilder.HasSequence("catalog_type_hilo")
                 .IncrementsBy(10);
 
+            modelBuilder.Entity("Microsoft.eShopWeb.Infrastructure.Data.SubscriptionEnrollment", b =>
+                {
+                    b.Property<string>("Id").HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<string>("Reference").IsRequired().HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<bool>("Rejected").HasColumnType("bit");
+                    b.HasKey("Id");
+                    b.ToTable("SubscriptionEnrollments");
+                });
             modelBuilder.Entity("Microsoft.eShopWeb.ApplicationCore.Entities.BasketAggregate.Basket", b =>
                 {
                     b.Property<int>("Id")
@@ -298,6 +306,14 @@ namespace Microsoft.eShopWeb.Infrastructure.Data.Migrations
                     b.Navigation("ItemOrdered");
                 });
 
+            modelBuilder.Entity("Microsoft.eShopWeb.Infrastructure.Data.SubscriptionEnrollment", b =>
+                {
+                    b.Property<string>("Id").HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<string>("Reference").IsRequired().HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<bool>("Rejected").HasColumnType("bit");
+                    b.HasKey("Id");
+                    b.ToTable("SubscriptionEnrollments");
+                });
             modelBuilder.Entity("Microsoft.eShopWeb.ApplicationCore.Entities.BasketAggregate.Basket", b =>
                 {
                     b.Navigation("Items");

@@ -1,0 +1,21 @@
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+namespace Microsoft.eShopWeb.Infrastructure.Data.Migrations;
+
+public partial class AddSubscriptionEnrollments : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "SubscriptionEnrollments",
+            columns: table => new
+            {
+                Id = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
+                Reference = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
+                Rejected = table.Column<bool>(type: "bit", nullable: false)
+            },
+            constraints: table => table.PrimaryKey("PK_SubscriptionEnrollments", x => x.Id));
+    }
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "SubscriptionEnrollments");
+}
