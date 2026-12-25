@@ -22,6 +22,10 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (BadHttpRequestException ex) when (!httpContext.Response.HasStarted)
+        {
+            await Results.Problem("Invalid HTTP request.", statusCode: ex.StatusCode).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        
