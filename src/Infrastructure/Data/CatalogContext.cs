@@ -23,5 +23,16 @@ public class CatalogContext : DbContext
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        builder.Entity<Microsoft.eShopWeb.Infrastructure.Billing.BillingClaim>(claim =>
+        {
+            claim.ToTable("BillingClaims");
+            claim.HasKey(x => x.Reference);
+            claim.Property(x => x.Reference).HasMaxLength(80).ValueGeneratedNever();
+            claim.Property(x => x.Scope).HasMaxLength(64);
+            claim.Property(x => x.CustomerReference).HasMaxLength(80);
+            claim.Property(x => x.PlanHandle).HasMaxLength(255);
+            claim.HasIndex(x => new { x.Scope, x.ProviderId, x.NextCheckAt });
+            claim.HasIndex(x => new { x.Scope, x.CustomerReference });
+        });
     }
 }

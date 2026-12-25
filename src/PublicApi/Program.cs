@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -43,7 +44,9 @@ builder.Services.Configure<CatalogSettings>(builder.Configuration);
 var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new CatalogSettings();
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
-builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+var signing = BillingSetup.Configure(builder);
+builder.Services.AddScoped<ITokenClaimsService>(services => new IdentityTokenClaimService(
+    services.GetRequiredService<UserManager<ApplicationUser>>(), signing, BillingSetup.Issuer, BillingSetup.Audience));
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
@@ -63,9 +66,21 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKeys = new[] { new SymmetricSecurityKey(key), signing.Key },
         ValidateIssuer = false,
         ValidateAudience = false
+    };
+})
+.AddJwtBearer(BillingSetup.Scheme, config =>
+{
+    config.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = signing.Key,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
+        ValidIssuer = BillingSetup.Issuer,
+        ValidAudience = BillingSetup.Audience,
+        ValidateLifetime = true
     };
 });
 
