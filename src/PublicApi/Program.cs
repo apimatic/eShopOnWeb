@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using System.IO;
+using System.Net.Http;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -12,8 +15,10 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -27,8 +32,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
 
-// Use to force loading of appsettings.json of test project
-builder.Configuration.AddConfigurationFile("appsettings.test.json");
+// Load the integration fixture from the test output, never for a deployed host.
+if (builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.test.json"), optional: true);
+    builder.Configuration.AddEnvironmentVariables();
+}
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -50,8 +59,25 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.Section));
+builder.Services.AddHttpClient<MaxioClient>(http =>
+    {
+        http.Timeout = TimeSpan.FromSeconds(15);
+        http.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddScoped<SubscriptionBilling>();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var privateSigningKey = IdentityTokenClaimService.GetConfiguredSigningKey(builder.Configuration);
+var hasMaxioCredentials = !string.IsNullOrWhiteSpace(builder.Configuration["Maxio:ApiKey"]);
+if (builder.Environment.IsDevelopment() && hasMaxioCredentials)
+{
+    privateSigningKey ??= new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+}
+
+var signingKey = privateSigningKey ?? IdentityTokenClaimService.DemoSigningKey();
+builder.Services.AddSingleton(signingKey);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,11 +89,16 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKey = signingKey,
         ValidateIssuer = false,
         ValidateAudience = false
     };
 });
+builder.Services.AddAuthorization(options => options.AddPolicy(SubscriptionBilling.Policy, policy => policy
+    .AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme)
+    .RequireAuthenticatedUser()
+    .RequireClaim(ClaimTypes.NameIdentifier)
+    .RequireAssertion(_ => privateSigningKey is not null)));
 
 const string CORS_POLICY = "CorsPolicy";
 builder.Services.AddCors(options =>
@@ -83,7 +114,6 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
-builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -139,7 +169,8 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        var seedDemoUsers = builder.Configuration.GetValue("Identity:SeedDemoUsers", app.Environment.IsDevelopment() || !hasMaxioCredentials);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager, seedDemoUsers);
     }
     catch (Exception ex)
     {
@@ -160,6 +191,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.

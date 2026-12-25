@@ -57,8 +57,10 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
            .AddEntityFrameworkStores<AppIdentityDbContext>()
                            .AddDefaultTokenProviders();
 
-builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 builder.Configuration.AddEnvironmentVariables();
+var privateSigningKey = IdentityTokenClaimService.GetConfiguredSigningKey(builder.Configuration);
+builder.Services.AddSingleton(privateSigningKey ?? IdentityTokenClaimService.DemoSigningKey());
+builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 builder.Services.AddCoreServices(builder.Configuration);
 builder.Services.AddWebServices(builder.Configuration);
 
@@ -130,7 +132,8 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        var seedDemoUsers = builder.Configuration.GetValue("Identity:SeedDemoUsers", app.Environment.IsDevelopment() || privateSigningKey is null);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager, seedDemoUsers);
     }
     catch (Exception ex)
     {

@@ -3,7 +3,9 @@ using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -22,9 +24,28 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The caller disconnected; there is no response to write.
+        }
+        catch (MaxioException ex)
+        {
+            var (status, title) = ex.Failure switch
+            {
+                MaxioFailure.NotConfigured => (503, "Subscription billing is not configured."),
+                MaxioFailure.Unavailable => (503, "Subscription billing is temporarily unavailable."),
+                MaxioFailure.Timeout => (504, "Subscription billing did not respond in time."),
+                MaxioFailure.Conflict => (409, "Subscription enrollment could not yet be confirmed. Retry the same plan."),
+                MaxioFailure.Rejected => (422, "The billing provider rejected this enrollment."),
+                _ => (502, "The billing provider returned an unexpected response.")
+            };
+            httpContext.Response.StatusCode = status;
+            await httpContext.Response.WriteAsJsonAsync(new ProblemDetails { Status = status, Title = title },
+                options: null, contentType: "application/problem+json", cancellationToken: httpContext.RequestAborted);
+        }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
