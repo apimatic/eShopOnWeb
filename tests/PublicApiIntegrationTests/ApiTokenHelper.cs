@@ -1,50 +1,27 @@
 ﻿using Microsoft.eShopWeb.ApplicationCore.Constants;
-using Microsoft.IdentityModel.Tokens;
-using System;
-using System.Collections.Generic;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
+using Microsoft.eShopWeb.PublicApi.AuthEndpoints;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Threading.Tasks;
 
-namespace PublicApiIntegrationTests
+namespace PublicApiIntegrationTests;
+
+public static class ApiTokenHelper
 {
-    public class ApiTokenHelper
+    public static Task<string> GetAdminUserTokenAsync(HttpClient client) =>
+        AuthenticateAsync(client, "admin@microsoft.com");
+
+    public static Task<string> GetNormalUserTokenAsync(HttpClient client) =>
+        AuthenticateAsync(client, "demouser@microsoft.com");
+
+    private static async Task<string> AuthenticateAsync(HttpClient client, string userName)
     {
-        public static string GetAdminUserToken()
-        {
-            string userName = "admin@microsoft.com";
-            string[] roles = { "Administrators" };
-
-            return CreateToken(userName, roles);
-        }
-
-        public static string GetNormalUserToken()
-        {
-            string userName = "demouser@microsoft.com";
-            string[] roles = { };
-
-            return CreateToken(userName, roles);
-        }
-
-        private static string CreateToken(string userName, string[] roles)
-        {
-            var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
-
-            foreach (var role in roles)
-            {
-                claims.Add(new Claim(ClaimTypes.Role, role));
-            }
-
-            var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
-            var tokenDescriptor = new SecurityTokenDescriptor
-            {
-                Subject = new ClaimsIdentity(claims.ToArray()),
-                Expires = DateTime.UtcNow.AddHours(1),
-                SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
-            };
-            var tokenHandler = new JwtSecurityTokenHandler();
-            var token = tokenHandler.CreateToken(tokenDescriptor);
-            return tokenHandler.WriteToken(token);
-        }
+        using var response = await client.PostAsJsonAsync("api/authenticate",
+            new { Username = userName, Password = AuthorizationConstants.DEFAULT_PASSWORD });
+        response.EnsureSuccessStatusCode();
+        var auth = await response.Content.ReadFromJsonAsync<AuthenticateResponse>();
+        Assert.IsTrue(auth?.Result == true && !string.IsNullOrEmpty(auth.Token));
+        return auth!.Token!;
     }
 }

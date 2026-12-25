@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -13,11 +14,13 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -51,7 +54,27 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var signingKey = IdentityTokenClaimService.GetSigningKey(builder.Configuration);
+var key = Encoding.UTF8.GetBytes(signingKey);
+var seedDemoUsers = builder.Configuration.GetValue("Identity:SeedDemoUsers", true);
+var billingEnabled = builder.Environment.IsDevelopment() ||
+    (!seedDemoUsers && signingKey != AuthorizationConstants.JWT_SECRET_KEY && key.Length >= 32);
+
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection("Maxio"));
+builder.Services.AddHttpClient(MaxioClient.HttpClientName, (services, client) =>
+{
+    if (billingEnabled)
+        client.BaseAddress = services.GetRequiredService<IOptions<MaxioOptions>>().Value.GetBaseAddress();
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+})
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddScoped(services => new MaxioClient(
+    services.GetRequiredService<IHttpClientFactory>().CreateClient(MaxioClient.HttpClientName),
+    services.GetRequiredService<IOptions<MaxioOptions>>()));
+builder.Services.AddScoped(services => new SubscriptionService(services.GetRequiredService<MaxioClient>(),
+    services.GetRequiredService<AppIdentityDbContext>(), services.GetRequiredService<ILogger<SubscriptionService>>()));
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -139,7 +162,7 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager, seedDemoUsers);
     }
     catch (Exception ex)
     {
