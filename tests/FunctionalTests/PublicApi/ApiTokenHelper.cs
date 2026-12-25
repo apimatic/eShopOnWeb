@@ -2,31 +2,30 @@
 using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
-using Microsoft.eShopWeb.ApplicationCore.Constants;
+using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Microsoft.eShopWeb.FunctionalTests.Web.Api;
 
 public class ApiTokenHelper
 {
-    public static string GetAdminUserToken()
+    public static string GetAdminUserToken(JwtSigningKey signingKey)
     {
         string userName = "admin@microsoft.com";
         string[] roles = { "Administrators" };
 
-        return CreateToken(userName, roles);
+        return CreateToken(userName, roles, signingKey);
     }
 
-    public static string GetNormalUserToken()
+    public static string GetNormalUserToken(JwtSigningKey signingKey)
     {
         string userName = "demouser@microsoft.com";
         string[] roles = { };
 
-        return CreateToken(userName, roles);
+        return CreateToken(userName, roles, signingKey);
     }
 
-    private static string CreateToken(string userName, string[] roles)
+    private static string CreateToken(string userName, string[] roles, JwtSigningKey signingKey)
     {
         var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
 
@@ -35,12 +34,11 @@ public class ApiTokenHelper
             claims.Add(new Claim(ClaimTypes.Role, role));
         }
 
-        var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims.ToArray()),
             Expires = DateTime.UtcNow.AddHours(1),
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+            SigningCredentials = new SigningCredentials(signingKey.SigningKey, SecurityAlgorithms.HmacSha256Signature)
         };
         var tokenHandler = new JwtSecurityTokenHandler();
         var token = tokenHandler.CreateToken(tokenDescriptor);
