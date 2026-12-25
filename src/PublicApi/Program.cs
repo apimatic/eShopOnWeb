@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -51,19 +52,33 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var production = builder.Environment.IsProduction();
+builder.Services.AddSubscriptionBilling(!production);
+builder.Services.AddSingleton(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var secret = config["Jwt:SigningKey"];
+    if (production && BillingConfiguration.IsEnabled(config) &&
+        (string.IsNullOrWhiteSpace(secret) || secret == AuthorizationConstants.JWT_SECRET_KEY))
+        throw new InvalidOperationException("Set a private Jwt:SigningKey before enabling billing in production.");
+    var key = Encoding.UTF8.GetBytes(secret ?? AuthorizationConstants.JWT_SECRET_KEY);
+    if (key.Length < 32) throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes.");
+    return new SymmetricSecurityKey(key);
+});
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
 })
-.AddJwtBearer(config =>
+.AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+.Configure<SymmetricSecurityKey>((config, signingKey) =>
 {
     config.RequireHttpsMetadata = false;
     config.SaveToken = true;
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKey = signingKey,
         ValidateIssuer = false,
         ValidateAudience = false
     };
@@ -123,6 +138,14 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+var billingEnabled = BillingConfiguration.IsEnabled(app.Configuration);
+if (billingEnabled)
+{
+    _ = app.Services.GetRequiredService<MaxioSettings>();
+    _ = app.Services.GetRequiredService<SymmetricSecurityKey>();
+    if (production && app.Configuration.GetValue<bool>("UseOnlyInMemoryDatabase"))
+        throw new InvalidOperationException("Billing in production requires the persistent catalog database.");
+}
 
 app.Logger.LogInformation("PublicApi App created...");
 
@@ -174,6 +197,7 @@ app.UseSwaggerUI(c =>
 
 app.MapControllers();
 app.MapEndpoints();
+if (billingEnabled) app.MapSubscriptionBilling();
 
 app.Logger.LogInformation("LAUNCHING PublicApi");
 app.Run();

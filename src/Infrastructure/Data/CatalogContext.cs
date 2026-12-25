@@ -18,10 +18,20 @@ public class CatalogContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OrderItem> OrderItems { get; set; }
     public DbSet<BasketItem> BasketItems { get; set; }
+    public DbSet<BillingClaim> BillingClaims { get; set; }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        builder.Entity<BillingClaim>(claim =>
+        {
+            claim.HasKey(c => c.Reference);
+            claim.Property(c => c.Reference).HasMaxLength(80);
+            claim.Property(c => c.CustomerReference).HasMaxLength(80);
+            claim.Property(c => c.Site).HasMaxLength(64);
+            claim.Property(c => c.PlanHandle).HasMaxLength(255);
+            claim.HasIndex(c => new { c.Site, c.ProviderId, c.LastCheckedAt });
+        });
     }
 }
