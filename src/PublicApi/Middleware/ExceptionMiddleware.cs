@@ -32,7 +32,12 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is Microsoft.eShopWeb.PublicApi.PaymentEndpoints.PaymentException pex)
+        {
+            context.Response.StatusCode = pex.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails() { StatusCode = pex.StatusCode, Message = pex.Message }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
