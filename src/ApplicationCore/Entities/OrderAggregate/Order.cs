@@ -23,6 +23,15 @@ public class Order : BaseEntity, IAggregateRoot
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
+    /// <summary>Lifecycle state; see <see cref="OrderStatus"/>. Orders created before payments existed read as AwaitingPayment.</summary>
+    public string Status { get; private set; } = OrderStatus.AwaitingPayment;
+
+    public void SetStatus(string status)
+    {
+        Guard.Against.NullOrEmpty(status, nameof(status));
+        Status = status;
+    }
+
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
     // so OrderItems cannot be added from "outside the AggregateRoot" directly to the collection,
