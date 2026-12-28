@@ -20,6 +20,11 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
+
+    public void MarkAuthorized() => Status = OrderStatus.Authorized;
+    public void MarkFulfilled() => Status = OrderStatus.Fulfilled;
+    public void MarkCancelled() => Status = OrderStatus.Cancelled;
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
