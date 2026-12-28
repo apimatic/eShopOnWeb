@@ -20,6 +20,7 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
@@ -44,4 +45,6 @@ public class Order : BaseEntity, IAggregateRoot
         }
         return total;
     }
+
+    public void SetStatus(OrderStatus status) => Status = status;
 }
