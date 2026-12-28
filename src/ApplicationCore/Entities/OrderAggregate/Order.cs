@@ -20,6 +20,11 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
+
+    /// <summary>Payment / fulfilment lifecycle of the order. Starts as <see cref="OrderStatus.AwaitingPayment"/>.</summary>
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
+
+    public void SetStatus(OrderStatus status) => Status = status;
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
