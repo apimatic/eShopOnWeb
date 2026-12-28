@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Ardalis.GuardClauses;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
@@ -22,6 +22,15 @@ public class Order : BaseEntity, IAggregateRoot
     public string BuyerId { get; private set; }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
+
+    public OrderStatus Status { get; set; } = OrderStatus.AwaitingPayment;
+
+    /// <summary>Incremented after a definitive payment failure so a retry with another card is a new payment intent.</summary>
+    public int PaymentAttempt { get; set; }
+
+    public OrderPayment? Payment { get; set; }
+
+    public List<OrderRefund> Refunds { get; private set; } = new List<OrderRefund>();
 
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation

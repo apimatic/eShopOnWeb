@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate;
 
@@ -41,5 +41,35 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         });
 
         builder.Navigation(x => x.ShipToAddress).IsRequired();
+
+        builder.Property(o => o.Status).HasConversion<string>().HasMaxLength(30);
+
+        builder.OwnsOne(o => o.Payment, p =>
+        {
+            p.Property(x => x.Currency).HasMaxLength(3);
+            p.Property(x => x.PayPalOrderId).HasMaxLength(64);
+            p.Property(x => x.AuthorizationId).HasMaxLength(64);
+            p.Property(x => x.AuthorizationStatus).HasMaxLength(40);
+            p.Property(x => x.CardBrand).HasMaxLength(40);
+            p.Property(x => x.CardLastDigits).HasMaxLength(8);
+            p.Property(x => x.CaptureId).HasMaxLength(64);
+            p.Property(x => x.CaptureStatus).HasMaxLength(40);
+            p.Property(x => x.AuthorizedAmount).HasColumnType("decimal(18,2)");
+            p.Property(x => x.CapturedAmount).HasColumnType("decimal(18,2)");
+            p.Property(x => x.PayPalFee).HasColumnType("decimal(18,2)");
+            p.Property(x => x.NetAmount).HasColumnType("decimal(18,2)");
+            p.Property(x => x.RefundedAmount).HasColumnType("decimal(18,2)");
+        });
+
+        builder.OwnsMany(o => o.Refunds, r =>
+        {
+            r.WithOwner().HasForeignKey("OrderId");
+            r.HasKey(x => x.Id);
+            r.Property(x => x.PayPalRefundId).HasMaxLength(64).IsRequired();
+            r.Property(x => x.IdempotencyKey).HasMaxLength(128).IsRequired();
+            r.Property(x => x.Status).HasMaxLength(40);
+            r.Property(x => x.Amount).HasColumnType("decimal(18,2)");
+            r.HasIndex("OrderId", nameof(OrderRefund.IdempotencyKey)).IsUnique();
+        });
     }
 }
