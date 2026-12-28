@@ -1,19 +1,24 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly ILogger<ExceptionMiddleware> _logger;
 
-    public ExceptionMiddleware(RequestDelegate next)
+    public ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
     {
         _next = next;
+        _logger = logger;
     }
 
     public async Task InvokeAsync(HttpContext httpContext)
@@ -24,7 +29,7 @@ public class ExceptionMiddleware
         }
         catch (Exception ex)
         {
-            await HandleExceptionAsync(httpContext, ex);        
+            await HandleExceptionAsync(httpContext, ex);
         }
     }
 
@@ -40,6 +45,19 @@ public class ExceptionMiddleware
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
             }.ToString());
+        }
+        else if (exception is PaymentException payment)
+        {
+            // Caller-safe text only: never an SDK type name, URL or request body.
+            if (payment.HttpStatus >= 500) _logger.LogError(payment, "Payment request failed ({Code})", payment.Code);
+            context.Response.StatusCode = payment.HttpStatus;
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                statusCode = payment.HttpStatus,
+                code = payment.Code,
+                message = payment.Message,
+                debugId = payment.DebugId,
+            }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         }
         else
         {

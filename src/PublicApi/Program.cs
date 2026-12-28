@@ -22,6 +22,11 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
+using PayPalServerSdk.Core.Configuration;
+using PayPalServerSdk.Servers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -50,6 +55,30 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// PayPal: settings come from the "PayPal:" section only (user-secrets / environment); the host refuses to start without them.
+var payPalSettings = PayPalSettings.LoadAndValidate(builder.Configuration);
+builder.Services.AddSingleton(payPalSettings);
+builder.Services.AddPayPalServerSdkClient(options =>
+{
+    options.Environment = ServerEnvironment.Sandbox;
+    options.Oauth2 = new OAuth2ClientCredentials { ClientId = payPalSettings.ClientId, ClientSecret = payPalSettings.ClientSecret };
+    // Per attempt; every write also runs on its own 90 s budget in PayPalGateway.
+    options.Timeout = TimeSpan.FromSeconds(30);
+    // PayPal bodies carry card data: never log them.
+    options.Logging = new LoggingOptions { LogRequestBody = false, LogRequestHeaders = false, LogResponseHeaders = false };
+    if (!string.IsNullOrWhiteSpace(payPalSettings.BaseUrl))
+    {
+        // Used verbatim for every call, the OAuth token request included.
+        options.Server.Default.Sandbox.BaseUrl = payPalSettings.BaseUrl;
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<KeyedLock>();
+builder.Services.AddScoped<PayPalGateway>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<SavedCardService>();
+builder.Services.AddScoped<ReconciliationService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
