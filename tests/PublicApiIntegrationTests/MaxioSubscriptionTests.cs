@@ -1,16 +1,16 @@
-using System;
+using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.ComponentModel.DataAnnotations;
 using Microsoft.eShopWeb.PublicApi.Maxio;
-using Xunit;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace PublicApiIntegrationTests;
 
+[TestClass]
 public class MaxioSubscriptionTests
 {
-    [Fact]
+    [TestMethod]
     public async Task Converge_runs_one_write_for_concurrent_callers_of_one_key()
     {
         var converge = new Converge();
@@ -21,25 +21,19 @@ public class MaxioSubscriptionTests
 
         var results = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => converge.Once("k", Find, Write, default)));
 
-        Assert.Equal(1, writes);
-        Assert.All(results, r => Assert.Equal("done", r));
+        Assert.AreEqual(1, writes);
+        Assert.IsTrue(results.All(r => r == "done"));
     }
 
-    [Fact]
-    public void Settings_require_key_family_and_site_or_baseurl()
+    [TestMethod]
+    [DataRow(null, "pf", "site", null, false)]
+    [DataRow("key", null, "site", null, false)]
+    [DataRow("key", "pf", null, null, false)]
+    [DataRow("key", "pf", "site", null, true)]
+    [DataRow("key", "pf", null, "https://example.test/", true)]
+    public void Settings_require_key_family_and_site_or_baseurl(string? key, string? pf, string? site, string? url, bool valid)
     {
-        (string? key, string? pf, string? site, string? url, bool valid)[] cases =
-        {
-            (null, "pf", "site", null, false),
-            ("key", null, "site", null, false),
-            ("key", "pf", null, null, false),
-            ("key", "pf", "site", null, true),
-            ("key", "pf", null, "https://example.test/", true),
-        };
-        foreach (var c in cases)
-        {
-            var s = new MaxioSettings { ApiKey = c.key, ProductFamilyHandle = c.pf, Subdomain = c.site, BaseUrl = c.url };
-            Assert.Equal(c.valid, !s.Validate(new ValidationContext(s)).Any());
-        }
+        var s = new MaxioSettings { ApiKey = key, ProductFamilyHandle = pf, Subdomain = site, BaseUrl = url };
+        Assert.AreEqual(valid, !s.Validate(new ValidationContext(s)).Any());
     }
 }
