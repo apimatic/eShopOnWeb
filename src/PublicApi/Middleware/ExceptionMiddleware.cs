@@ -31,6 +31,18 @@ public class ExceptionMiddleware
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         context.Response.ContentType = "application/json";
+        if (exception is Payments.PaymentException payment)
+        {
+            context.Response.StatusCode = (int)payment.Status;
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                statusCode = context.Response.StatusCode,
+                code = payment.Code,
+                message = payment.Message,
+            }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+            return;
+        }
+
 
         if (exception is DuplicateException duplicationException)
         {

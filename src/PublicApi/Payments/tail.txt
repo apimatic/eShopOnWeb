@@ -1,0 +1,7 @@
+        // The SDK extension adds the named HttpClient (infinite timeout); its own client registration is skipped.
+        services.AddPayPalServerSdkClient()
+            .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+            {
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            });
+
