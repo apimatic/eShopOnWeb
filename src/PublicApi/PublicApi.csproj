@@ -34,6 +34,8 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <!-- PayPal Server SDK source shipped with the paypal-server-sdk plugin; this path is local to a machine with the plugin installed at this location. -->
+    <ProjectReference Include="..\..\..\marketplace\plugins\paypal-server-sdk\sdk\dotnet\src\PayPalServerSdk\PayPalServerSdk.csproj" />
   </ItemGroup>
 
 
