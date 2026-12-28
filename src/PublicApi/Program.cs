@@ -14,6 +14,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using Microsoft.Extensions.Options;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +54,34 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- PayPal ----
+builder.Services.AddSingleton<IValidateOptions<PayPalOptions>, PayPalOptionsValidator>();
+builder.Services.AddOptions<PayPalOptions>()
+    .Bind(builder.Configuration.GetSection(PayPalOptions.SectionName))
+    .ValidateOnStart(); // refuse to start when credentials/currency/environment are missing or invalid
+builder.Services.AddHttpClient("PayPal", c => c.Timeout = System.Threading.Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton(sp =>
+{
+    var o = sp.GetRequiredService<IOptions<PayPalOptions>>().Value;
+    var options = new PayPalServerSdkClientOptions
+    {
+        Oauth2 = new PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials.OAuth2ClientCredentials
+        {
+            ClientId = o.ClientId!,
+            ClientSecret = o.ClientSecret!
+        },
+        Timeout = TimeSpan.FromSeconds(20), // per attempt; the gateway bounds the whole call
+        Logging = new LoggingOptions { LoggerFactory = sp.GetRequiredService<ILoggerFactory>(), LogRequestBody = false }
+    };
+    // PayPal:BaseUrl, when set, is used verbatim for every call - the token request included.
+    if (!string.IsNullOrWhiteSpace(o.BaseUrl)) options.Server.Default.Sandbox.BaseUrl = o.BaseUrl;
+    return new PayPalServerSdkClient(sp.GetRequiredService<System.Net.Http.IHttpClientFactory>().CreateClient("PayPal"), options);
+});
+builder.Services.AddSingleton<PayPalGateway>();
+builder.Services.AddSingleton<KeyedLock>();
+builder.Services.AddScoped<PaymentService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
