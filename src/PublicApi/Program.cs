@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Linq;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -18,12 +18,44 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
+using System.Net.Http;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// These deployment variables map to the same configuration keys as user-secrets.
+foreach (var (variable, keyName) in new[] {
+    ("MAXIO_API_KEY", "Maxio:ApiKey"), ("MAXIO_SITE_SUBDOMAIN", "Maxio:Subdomain"),
+    ("MAXIO_DEFAULT_PRODUCT_FAMILY", "Maxio:ProductFamilyHandle") })
+{
+    var value = Environment.GetEnvironmentVariable(variable);
+    if (!string.IsNullOrWhiteSpace(value)) builder.Configuration[keyName] = value;
+}
+var maxioKey = builder.Configuration["Maxio:ApiKey"];
+var maxioSite = builder.Configuration["Maxio:Subdomain"];
+var maxioFamily = builder.Configuration["Maxio:ProductFamilyHandle"];
+var maxioBaseUrl = builder.Configuration["Maxio:BaseUrl"];
+if (string.IsNullOrWhiteSpace(maxioKey)) throw new InvalidOperationException("Maxio:ApiKey is required.");
+if (string.IsNullOrWhiteSpace(maxioSite) && string.IsNullOrWhiteSpace(maxioBaseUrl)) throw new InvalidOperationException("Maxio:Subdomain or Maxio:BaseUrl is required.");
+if (string.IsNullOrWhiteSpace(maxioFamily)) throw new InvalidOperationException("Maxio:ProductFamilyHandle is required.");
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioKey, Password = "x" };
+    options.Server.Production.Us.Site = maxioSite ?? string.Empty;
+    if (!string.IsNullOrWhiteSpace(maxioBaseUrl)) options.Server.Production.Us.BaseUrl = maxioBaseUrl;
+    options.Timeout = TimeSpan.FromSeconds(5);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+    options.Logging = new LoggingOptions { LoggerFactory = LoggerFactory.Create(b => b.AddConsole()), LogRequestBody = false };
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddScoped<SubscriptionService>();
 
 builder.Services.AddEndpoints();
 
@@ -51,7 +83,8 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var key = JwtSigningKey.Get(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services.AddSingleton(new JwtKeyMaterial(key));
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -139,12 +172,18 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager, app.Environment.IsDevelopment());
     }
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "An error occurred seeding the DB.");
     }
+}
+
+// Billing claims are the concurrency boundary; do not serve if their store is unavailable.
+using (var scope = app.Services.CreateScope())
+{
+    await scope.ServiceProvider.GetRequiredService<CatalogContext>().BillingClaims.AsNoTracking().Take(1).CountAsync();
 }
 
 if (app.Environment.IsDevelopment())
@@ -160,6 +199,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
