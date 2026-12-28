@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -27,6 +28,20 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
 
+// PAYPAL_* environment variables feed the PayPal: section at the LOWEST precedence, so user-secrets,
+// PayPal__* variables and appsettings all still win. Only names are referenced here, never values.
+var payPalEnvironmentMap = new Dictionary<string, string?>();
+foreach (var (variable, configKey) in new[]
+{
+    ("PAYPAL_CLIENT_ID", "PayPal:ClientId"), ("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret"),
+    ("PAYPAL_ENVIRONMENT", "PayPal:Environment"), ("PAYPAL_CURRENCY", "PayPal:Currency"), ("PAYPAL_BASE_URL", "PayPal:BaseUrl")
+})
+{
+    var value = Environment.GetEnvironmentVariable(variable);
+    if (!string.IsNullOrWhiteSpace(value)) payPalEnvironmentMap[configKey] = value;
+}
+builder.Configuration.Sources.Insert(0, new Microsoft.Extensions.Configuration.Memory.MemoryConfigurationSource { InitialData = payPalEnvironmentMap });
+
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
@@ -36,6 +51,9 @@ Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configu
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
         .AddDefaultTokenProviders();
+
+// PayPal payments + saved cards (fails startup when PayPal:* settings are missing/invalid)
+builder.Services.AddPayPalPayments(builder.Configuration);
 
 builder.Services.AddScoped(typeof(IRepository<>), typeof(EfRepository<>));
 builder.Services.AddScoped(typeof(IReadRepository<>), typeof(EfRepository<>));

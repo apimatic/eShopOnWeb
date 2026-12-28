@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>		
 		<RootNamespace>Microsoft.eShopWeb.Infrastructure</RootNamespace>
@@ -14,6 +14,8 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+		<!-- PayPal Server SDK ships as source with the paypal-server-sdk plugin (sibling of this repo checkout); machine-local reference -->
+		<ProjectReference Include="..\..\..\marketplace\plugins\paypal-server-sdk\sdk\dotnet\src\PayPalServerSdk\PayPalServerSdk.csproj" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />

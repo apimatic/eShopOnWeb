@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Ardalis.GuardClauses;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
@@ -20,6 +20,20 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
+
+    /// <summary>Payment / fulfilment lifecycle state. Legacy rows default to AwaitingPayment.</summary>
+    public OrderState State { get; private set; } = OrderState.AwaitingPayment;
+
+    /// <summary>The PayPal-owned payment state for this order (null until the first payment attempt).</summary>
+    public Payment? Payment { get; private set; }
+
+    public void SetState(OrderState state) => State = state;
+
+    public Payment EnsurePayment(string currency)
+    {
+        Payment ??= new Payment(currency);
+        return Payment;
+    }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
