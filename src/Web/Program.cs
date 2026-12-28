@@ -130,7 +130,10 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        if (app.Environment.IsDevelopment())
+            await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        else if (identityContext.Database.IsSqlServer())
+            await identityContext.Database.MigrateAsync();
     }
     catch (Exception ex)
     {
