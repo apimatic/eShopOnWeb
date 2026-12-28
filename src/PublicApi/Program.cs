@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -84,6 +85,18 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+// The PayPal:* settings come from user-secrets / configuration; the unprefixed PAYPAL_* variables are a fallback.
+foreach (var (settingKey, variable) in new[]
+{
+    ("PayPal:ClientId", "PAYPAL_CLIENT_ID"), ("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET"),
+    ("PayPal:Environment", "PAYPAL_ENVIRONMENT"), ("PayPal:Currency", "PAYPAL_CURRENCY"),
+})
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[settingKey]) && Environment.GetEnvironmentVariable(variable) is { Length: > 0 } fallback)
+        builder.Configuration[settingKey] = fallback;
+}
+builder.Services.AddPayPalPayments(builder.Configuration);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
