@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -13,7 +13,12 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.Extensions.Options;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +55,25 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio Advanced Billing (billing system of record). Settings are validated at startup: a missing
+// credential stops the host instead of surfacing as an AuthSchemeException on the first request.
+builder.Configuration.AddEnvironmentVariables();
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+maxioSettings.Validate();
+builder.Services.AddSingleton(Options.Create(maxioSettings));
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" };
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl!;
+    else
+        options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    options.Timeout = TimeSpan.FromSeconds(10);   // per attempt; whole-call budget is enforced in MaxioSubscriptionService
+    options.Logging = new LoggingOptions { LogRequestBody = false };  // bodies carry personal data
+});
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddScoped<ISubscriptionService, MaxioSubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
