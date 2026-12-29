@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +51,19 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// PayPal: the deployment may supply the credentials as PAYPAL_* environment variables; the PayPal: section wins when set.
+foreach (var (envName, configKey) in new[]
+{
+    ("PAYPAL_CLIENT_ID", "PayPal:ClientId"), ("PAYPAL_CLIENT_SECRET", "PayPal:ClientSecret"),
+    ("PAYPAL_ENVIRONMENT", "PayPal:Environment"), ("PAYPAL_CURRENCY", "PayPal:Currency"), ("PAYPAL_BASE_URL", "PayPal:BaseUrl")
+})
+{
+    var envValue = Environment.GetEnvironmentVariable(envName);
+    if (string.IsNullOrWhiteSpace(builder.Configuration[configKey]) && !string.IsNullOrWhiteSpace(envValue))
+        builder.Configuration[configKey] = envValue;
+}
+builder.Services.AddPayPalPayments(builder.Configuration);
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
