@@ -20,7 +20,10 @@ public class ProgramTest
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
     {
+        // Non-secret placeholders so startup validation of the Maxio: section passes; these tests make no Maxio call.
+        System.Environment.SetEnvironmentVariable("Maxio__ApiKey", "test-placeholder");
+        System.Environment.SetEnvironmentVariable("Maxio__Subdomain", "test-placeholder");
+        System.Environment.SetEnvironmentVariable("Maxio__ProductFamilyHandle", "test-placeholder");
         _application = new WebApplicationFactory<Program>();
-
     }
 }
