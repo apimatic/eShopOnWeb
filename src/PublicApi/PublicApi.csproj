@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup> 
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Microsoft.eShopWeb.PublicApi</RootNamespace>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
     <UserSecretsId>7c3a54aa-3bed-4185-a71a-98a7e4946cca</UserSecretsId>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
@@ -34,6 +36,9 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <!-- The Maxio Advanced Billing SDK ships as source with the maxio plugin (not on NuGet).
+         Override MaxioSdkProject to point at your local copy of the plugin's sdk/dotnet folder. -->
+    <ProjectReference Include="$(MaxioSdkProject)" />
   </ItemGroup>
 
 
