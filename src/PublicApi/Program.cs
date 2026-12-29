@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
+using PayPalServerSdk.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +54,25 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// PayPal: settings come from the "PayPal:" section (user-secrets in development); the host refuses to start without them.
+var payPalOptions = PayPalOptions.Load(builder.Configuration);
+builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(payPalOptions));
+builder.Services.AddPayPalServerSdkClient(options =>
+{
+    options.Oauth2 = new OAuth2ClientCredentials { ClientId = payPalOptions.ClientId, ClientSecret = payPalOptions.ClientSecret };
+    if (payPalOptions.BaseUrl is not null)
+        options.Server.Default.Sandbox.BaseUrl = payPalOptions.BaseUrl; // used verbatim for every call, token request included
+    options.Timeout = TimeSpan.FromSeconds(30);          // per attempt; PayPalGateway adds a 60 s budget for the whole call
+    options.Retry = new RetryOptions { MaxRetries = 2 }; // the SDK only resends reads; writes converge on PayPal's record
+    options.Logging = new LoggingOptions { LogRequestBody = false, LogRequestHeaders = false, LogResponseHeaders = false };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<PayPalGateway>();
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<PaymentMethodService>();
+builder.Services.AddScoped<ReconciliationService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
