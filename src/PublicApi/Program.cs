@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using PayPalServerSdk;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -44,6 +46,34 @@ var catalogSettings = builder.Configuration.Get<CatalogSettings>() ?? new Catalo
 builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+
+// PayPal: settings come only from the "PayPal:" configuration section; the host refuses to start if they are unusable.
+builder.Configuration.AddEnvironmentVariables();
+var payPalSettings = PayPalSettings.Load(builder.Configuration);
+builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(payPalSettings));
+builder.Services.AddPayPalServerSdkClient(options =>
+    {
+        options.Oauth2 = new PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials.OAuth2ClientCredentials
+        {
+            ClientId = payPalSettings.ClientId,
+            ClientSecret = payPalSettings.ClientSecret,
+        };
+        options.Timeout = TimeSpan.FromSeconds(30); // per attempt
+        // Explicit logger factory: card bodies are never logged and PAY_PAL_SERVER_SDK_LOG cannot force them on.
+        options.Logging = new PayPalServerSdk.Core.Configuration.LoggingOptions
+        {
+            LoggerFactory = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance,
+            LogRequestBody = false,
+        };
+        if (!string.IsNullOrWhiteSpace(payPalSettings.BaseUrl))
+        {
+            // Used verbatim for every call, the OAuth token request included (it resolves through the same server object).
+            options.Server.Default.Sandbox.BaseUrl = payPalSettings.BaseUrl!;
+        }
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<PayPalGateway>();
+builder.Services.AddScoped<PaymentService>();
 
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
