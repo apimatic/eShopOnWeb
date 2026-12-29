@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +51,16 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// PayPal: the PAYPAL_* variables fill the PayPal: section only where it was not configured otherwise (user-secrets win).
+builder.Configuration.AddEnvironmentVariables();
+foreach (var (settingName, variable) in new[] { ("ClientId", "PAYPAL_CLIENT_ID"), ("ClientSecret", "PAYPAL_CLIENT_SECRET"), ("Environment", "PAYPAL_ENVIRONMENT"), ("Currency", "PAYPAL_CURRENCY") })
+{
+    var value = Environment.GetEnvironmentVariable(variable);
+    if (string.IsNullOrWhiteSpace(builder.Configuration[$"PayPal:{settingName}"]) && !string.IsNullOrWhiteSpace(value))
+        builder.Configuration[$"PayPal:{settingName}"] = value;
+}
+builder.Services.AddPayPalPayments(builder.Configuration);
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
