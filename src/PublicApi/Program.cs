@@ -13,7 +13,9 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +52,10 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+builder.Configuration.AddEnvironmentVariables();
+builder.Services.AddMaxioSubscriptions(builder.Configuration);
+builder.Services.AddScoped<SubscriptionApi>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
@@ -123,6 +129,10 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Validate Maxio settings and build the client now so a bad configuration fails startup, not the first request.
+app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<MaxioSettings>>().Value.ToString();
+app.Services.GetRequiredService<MaxioAdvancedBilling.MaxioAdvancedBillingClient>();
 
 app.Logger.LogInformation("PublicApi App created...");
 
