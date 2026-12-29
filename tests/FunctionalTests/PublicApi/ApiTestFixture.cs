@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.PublicApi.AuthEndpoints;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -16,6 +17,15 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+
+        // The host refuses to start without PayPal settings; these are inert placeholders (no PayPal call is made by these tests).
+        builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["PayPal:ClientId"] = "test-client-id",
+            ["PayPal:ClientSecret"] = "test-client-secret",
+            ["PayPal:Environment"] = "sandbox",
+            ["PayPal:Currency"] = "USD"
+        }));
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>
