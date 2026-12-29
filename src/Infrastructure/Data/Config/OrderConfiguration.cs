@@ -12,6 +12,12 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
 
         navigation?.SetPropertyAccessMode(PropertyAccessMode.Field);
 
+        builder.Property(o => o.Status)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(OrderStatus.AwaitingPayment)
+            .IsRequired();
+
         builder.Property(b => b.BuyerId)
             .IsRequired()
             .HasMaxLength(256);
