@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
@@ -28,11 +29,35 @@ public class ExceptionMiddleware
         }
     }
 
+    private static int StatusFor(PaymentFailureKind kind) => kind switch
+    {
+        PaymentFailureKind.NotFound => 404,
+        PaymentFailureKind.BadRequest => 400,
+        PaymentFailureKind.Conflict => 409,
+        PaymentFailureKind.AuthorizationExpired => 409,
+        PaymentFailureKind.Rejected => 422,
+        PaymentFailureKind.PayerActionRequired => 422,
+        PaymentFailureKind.OutcomeUnknown => 504,
+        _ => 502
+    };
+
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is PaymentException payment)
+        {
+            context.Response.StatusCode = StatusFor(payment.Kind);
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                statusCode = context.Response.StatusCode,
+                message = payment.Message,
+                code = payment.Code,
+                debugId = payment.DebugId,
+                outcomeUnknown = payment.Kind == PaymentFailureKind.OutcomeUnknown ? true : (bool?)null
+            }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()

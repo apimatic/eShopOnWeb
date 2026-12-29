@@ -1,4 +1,6 @@
-﻿using Microsoft.AspNetCore.Hosting;
+using System.Collections.Generic;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
@@ -16,6 +18,15 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+
+        // The host refuses to start without PayPal settings; tests never call PayPal, so placeholders are enough.
+        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["PayPal:ClientId"] = "test-client-id",
+            ["PayPal:ClientSecret"] = "test-client-secret",
+            ["PayPal:Environment"] = "sandbox",
+            ["PayPal:Currency"] = "USD"
+        }));
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>
