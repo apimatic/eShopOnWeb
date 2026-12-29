@@ -16,6 +16,11 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
             .IsRequired()
             .HasMaxLength(256);
 
+        builder.Property(b => b.RequestKey).HasMaxLength(200);
+        builder.HasIndex(b => new { b.BuyerId, b.RequestKey })
+            .IsUnique()
+            .HasFilter("[RequestKey] IS NOT NULL");
+
         builder.OwnsOne(o => o.ShipToAddress, a =>
         {
             a.WithOwner();

@@ -32,7 +32,29 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is Payments.PaymentException paymentException)
+        {
+            // Already phrased for the caller; carries no SDK/framework text and no card data.
+            context.Response.StatusCode = paymentException.StatusCode;
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                statusCode = paymentException.StatusCode,
+                code = paymentException.Code,
+                message = paymentException.Message,
+                debugId = paymentException.DebugId,
+                unknownOutcome = paymentException.UnknownOutcome
+            }));
+        }
+        else if (exception is Microsoft.AspNetCore.Http.BadHttpRequestException)
+        {
+            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "The request body is missing or malformed."
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()

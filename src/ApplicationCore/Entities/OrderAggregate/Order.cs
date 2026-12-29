@@ -23,6 +23,15 @@ public class Order : BaseEntity, IAggregateRoot
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
+    public OrderState State { get; private set; } = OrderState.AwaitingPayment;
+
+    /// <summary>Optional caller-supplied key that makes order placement repeatable (unique per buyer).</summary>
+    public string? RequestKey { get; private set; }
+
+    public void SetRequestKey(string? requestKey) => RequestKey = requestKey;
+
+    public void SetState(OrderState state) => State = state;
+
     // DDD Patterns comment
     // Using a private collection field, better for DDD Aggregate's encapsulation
     // so OrderItems cannot be added from "outside the AggregateRoot" directly to the collection,
