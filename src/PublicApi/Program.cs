@@ -13,11 +13,15 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -48,6 +52,28 @@ builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
+
+
+// Maxio subscription billing (fail-fast on missing settings; names only are reported)
+var maxioSettings = MaxioSettings.Load(builder.Configuration);
+builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(maxioSettings));
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey, Password = "x" };
+        options.Timeout = TimeSpan.FromSeconds(10); // per attempt
+        options.Retry = new RetryOptions { MaxRetries = 2 }; // reads; writes pass MaxRetries = 0 per call
+        options.Logging = options.Logging with { LogRequestBody = false };
+        if (maxioSettings.BaseUrl is not null)
+            options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+        else
+            options.Server.Production.Us.Site = maxioSettings.Subdomain;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddScoped<SubscriptionService>();
 
 builder.Services.AddMemoryCache();
 
@@ -123,6 +149,9 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// the DI helper builds the client lazily; resolve it now so a bad setting stops the host at start
+_ = app.Services.GetRequiredService<MaxioAdvancedBillingClient>();
 
 app.Logger.LogInformation("PublicApi App created...");
 
