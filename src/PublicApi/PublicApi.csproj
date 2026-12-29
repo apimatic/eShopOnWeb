@@ -6,6 +6,7 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
     <Nullable>enable</Nullable>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,6 +35,8 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <!-- Maxio Advanced Billing SDK: shipped as source with the maxio plugin (not on NuGet). Override MaxioSdkProject to point at your copy. -->
+    <ProjectReference Include="$(MaxioSdkProject)" />
   </ItemGroup>
 
 
