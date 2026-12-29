@@ -12,6 +12,7 @@ public class CatalogContext : DbContext
     public CatalogContext(DbContextOptions<CatalogContext> options) : base(options) {}
 
     public DbSet<Basket> Baskets { get; set; }
+    public DbSet<BillingClaim> BillingClaims { get; set; }
     public DbSet<CatalogItem> CatalogItems { get; set; }
     public DbSet<CatalogBrand> CatalogBrands { get; set; }
     public DbSet<CatalogType> CatalogTypes { get; set; }
