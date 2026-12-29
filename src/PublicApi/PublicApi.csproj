@@ -6,6 +6,7 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
     <Nullable>enable</Nullable>
+    <PayPalSdkProject Condition="'$(PayPalSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\paypal-server-sdk\sdk\dotnet\src\PayPalServerSdk\PayPalServerSdk.csproj</PayPalSdkProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,6 +35,9 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <!-- PayPal Server SDK ships as source inside the paypal-server-sdk plugin (not on NuGet). Machine-local path:
+         re-point it with `dotnet add reference` if the plugin is installed elsewhere. Override with -p:PayPalSdkProject=... -->
+    <ProjectReference Include="$(PayPalSdkProject)" />
   </ItemGroup>
 
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Ardalis.GuardClauses;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
@@ -20,6 +20,19 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
+
+    /// <summary>Payment/fulfilment state. Orders from the storefront checkout stay <see cref="OrderStatus.Legacy"/>.</summary>
+    public OrderStatus Status { get; private set; } = OrderStatus.Legacy;
+
+    public void SetStatus(OrderStatus status) => Status = status;
+
+    /// <summary>Creates an order that waits for a payment authorization.</summary>
+    public static Order CreateAwaitingPayment(string buyerId, Address shipToAddress, List<OrderItem> items)
+    {
+        var order = new Order(buyerId, shipToAddress, items);
+        order.Status = OrderStatus.AwaitingPayment;
+        return order;
+    }
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
