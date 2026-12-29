@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +51,17 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+// Allow the conventional PAYPAL_* environment variables to feed the PayPal: section when it is not set otherwise.
+var payPalFallbacks = new Dictionary<string, string?>();
+foreach (var (cfgKey, envVar) in new[] { ("PayPal:ClientId", "PAYPAL_CLIENT_ID"), ("PayPal:ClientSecret", "PAYPAL_CLIENT_SECRET"),
+                                      ("PayPal:Environment", "PAYPAL_ENVIRONMENT"), ("PayPal:Currency", "PAYPAL_CURRENCY"), ("PayPal:BaseUrl", "PAYPAL_BASEURL") })
+{
+    var fromEnv = Environment.GetEnvironmentVariable(envVar);
+    if (string.IsNullOrWhiteSpace(builder.Configuration[cfgKey]) && !string.IsNullOrWhiteSpace(fromEnv))
+        payPalFallbacks[cfgKey] = fromEnv;
+}
+builder.Configuration.AddInMemoryCollection(payPalFallbacks);
+builder.Services.AddPayPalPayments(builder.Configuration);
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
