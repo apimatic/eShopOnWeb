@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -13,6 +13,9 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -121,6 +124,26 @@ builder.Services.AddSwaggerGen(c =>
                     }
             });
 });
+
+// ---- Maxio Advanced Billing (subscriptions) ----
+var maxioSettings = builder.Configuration.GetSection(MaxioSettings.CONFIG_NAME).Get<MaxioSettings>() ?? new MaxioSettings();
+maxioSettings.Validate(); // refuse to start on missing/blank credentials or catalog settings
+builder.Services.Configure<MaxioSettings>(builder.Configuration.GetSection(MaxioSettings.CONFIG_NAME));
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" };
+    options.Timeout = TimeSpan.FromSeconds(10); // per attempt; the whole-call budget lives in MaxioSubscriptionService
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl!; // used verbatim
+    else
+        options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+});
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddSingleton<MaxioSubscriptionService>();
 
 var app = builder.Build();
 
