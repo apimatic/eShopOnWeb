@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.eShopWeb.ApplicationCore.Entities.OrderAggregate;
 
@@ -11,6 +11,12 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         var navigation = builder.Metadata.FindNavigation(nameof(Order.OrderItems));
 
         navigation?.SetPropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.Property(o => o.Status)
+            .HasConversion<string>()
+            .HasMaxLength(30)
+            .HasDefaultValue(OrderStatus.AwaitingPayment)
+            .IsRequired();
 
         builder.Property(b => b.BuyerId)
             .IsRequired()
