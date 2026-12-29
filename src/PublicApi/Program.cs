@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.PayPal;
+using PayPalServerSdk;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -48,6 +50,34 @@ builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
+
+// ---- PayPal (settings come from the "PayPal:" section; secrets from user-secrets / environment) ----
+var payPalOptions = builder.Configuration.GetSection(PayPalOptions.SectionName).Get<PayPalOptions>() ?? new PayPalOptions();
+var payPalCheck = new PayPalOptionsValidator().Validate(null, payPalOptions);
+if (payPalCheck.Failed)
+{
+    // Refuse to start: a missing credential must not surface as a failure on the first payment.
+    throw new InvalidOperationException("PayPal configuration is invalid: " + string.Join(" ", payPalCheck.Failures!));
+}
+builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(payPalOptions));
+builder.Services.AddPayPalServerSdkClient(o =>
+{
+    o.Environment = PayPalServerSdk.Servers.ServerEnvironment.Sandbox;
+    o.Oauth2 = new PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials.OAuth2ClientCredentials
+    {
+        ClientId = payPalOptions.ClientId!,
+        ClientSecret = payPalOptions.ClientSecret!
+    };
+    o.Timeout = TimeSpan.FromSeconds(15); // per attempt; endpoints add an overall deadline
+    if (!string.IsNullOrWhiteSpace(payPalOptions.BaseUrl))
+    {
+        // Used verbatim for every call, including the OAuth token request.
+        o.Server.Default.Sandbox.BaseUrl = payPalOptions.BaseUrl!.Trim();
+    }
+});
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.PayPal.KeyedLocks>();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.PayPal.PayPalGateway>();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.PayPal.PaymentService>();
 
 builder.Services.AddMemoryCache();
 
