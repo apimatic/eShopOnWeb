@@ -171,3 +171,9 @@ We have some great contributions from the community, and while these aren't main
 [eShopOnWeb VB.NET](https://github.com/VBAndCs/eShopOnWeb_VB.NET) by Mohammad Hamdy Ghanem
 
 [FShopOnWeb](https://github.com/NitroDevs/FShopOnWeb) An F# take on eShopOnWeb by Sean G. Wright and Kyle McMaster
+
+## Maxio subscription billing (PublicApi)
+
+Endpoints (JWT bearer from `POST /api/authenticate`): `GET /api/subscription-plans`, `POST /api/subscriptions` (`{"planHandle":"..."}`), `GET /api/my-subscriptions`, `POST /api/subscriptions/{id}/switch` (`{"planHandle":"..."}`), `POST /api/subscriptions/{id}/cancel`.
+
+Configuration section `Maxio:` — `ApiKey` (secret), `Subdomain`, `ProductFamilyHandle`, optional `BaseUrl` (used verbatim), optional `DefaultPlanHandle`, optional `PaymentCollectionMethod` (default `remittance`). Load secrets with `dotnet user-secrets set "Maxio:ApiKey" <value> --project src/PublicApi` (same for the others). The host refuses to start if a required key is missing. The Maxio SDK is referenced from the maxio plugin's source tree (see `PublicApi.csproj`).
