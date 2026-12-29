@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Hosting;
+﻿using System;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
@@ -12,6 +13,14 @@ namespace Microsoft.eShopWeb.FunctionalTests.PublicApi;
 public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
 {
     private readonly string _environment = "Testing";
+
+    public TestApiApplication()
+    {
+        // Maxio settings are validated at startup; these are inert placeholders (no call is made to Maxio in these tests).
+        Environment.SetEnvironmentVariable("Maxio__ApiKey", "test-placeholder");
+        Environment.SetEnvironmentVariable("Maxio__Subdomain", "test-site");
+        Environment.SetEnvironmentVariable("Maxio__ProductFamilyHandle", "test-family");
+    }
 
     protected override IHost CreateHost(IHostBuilder builder)
     {
