@@ -40,6 +40,11 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
                 .IsRequired();
         });
 
+        builder.Property(b => b.Status)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(OrderStatus.AwaitingPayment);
+
         builder.Navigation(x => x.ShipToAddress).IsRequired();
     }
 }

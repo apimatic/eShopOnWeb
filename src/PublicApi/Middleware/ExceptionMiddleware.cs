@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Payments;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -40,6 +41,20 @@ public class ExceptionMiddleware
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
             }.ToString());
+        }
+        else if (exception is PaymentException paymentException)
+        {
+            // Caller-safe message only; PayPal's debug id is included for support correlation.
+            context.Response.StatusCode = paymentException.HttpStatus;
+            var message = paymentException.DebugId is null
+                ? paymentException.Message
+                : $"{paymentException.Message} (PayPal debug id: {paymentException.DebugId})";
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                statusCode = paymentException.HttpStatus,
+                message,
+                code = paymentException.Code
+            }));
         }
         else
         {
