@@ -31,7 +31,13 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- Machine-local: the Maxio SDK ships as source inside the installed maxio plugin. Override with -p:MaxioSdkProject=... -->
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">C:\claude-runs\brloopexpcomp-loop-e4a1-r2g1-fault-drills-maxio-sonnet55medium-004\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+  </PropertyGroup>
+
   <ItemGroup>
+    <ProjectReference Include="$(MaxioSdkProject)" />
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
   </ItemGroup>
