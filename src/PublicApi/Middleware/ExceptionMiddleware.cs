@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.ApplicationCore.Subscriptions;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -39,6 +40,23 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is SubscriptionException subscriptionException)
+        {
+            // Caller-safe message only: never the SDK exception text.
+            context.Response.StatusCode = subscriptionException.Kind switch
+            {
+                SubscriptionFailureKind.InvalidRequest => (int)HttpStatusCode.BadRequest,
+                SubscriptionFailureKind.NotFound => (int)HttpStatusCode.NotFound,
+                SubscriptionFailureKind.Rejected => (int)HttpStatusCode.UnprocessableEntity,
+                SubscriptionFailureKind.Timeout => (int)HttpStatusCode.GatewayTimeout,
+                _ => (int)HttpStatusCode.BadGateway,
+            };
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = subscriptionException.Message
             }.ToString());
         }
         else
