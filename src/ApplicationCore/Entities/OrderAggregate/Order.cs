@@ -20,6 +20,12 @@ public class Order : BaseEntity, IAggregateRoot
     }
 
     public string BuyerId { get; private set; }
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
+    /// <summary>Number of payment attempts started; keeps PayPal request ids and invoice ids unique per attempt.</summary>
+    public int PaymentAttempts { get; private set; }
+
+    public int BeginPaymentAttempt() => ++PaymentAttempts;
+    public void SetStatus(OrderStatus status) => Status = status;
     public DateTimeOffset OrderDate { get; private set; } = DateTimeOffset.Now;
     public Address ShipToAddress { get; private set; }
 
