@@ -14,6 +14,10 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using Microsoft.Extensions.Options;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +54,32 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- PayPal payments -------------------------------------------------------------------------------------------
+// Settings come only from the "PayPal:" configuration section (user-secrets / environment); nothing is hard-coded.
+builder.Services.AddSingleton<IValidateOptions<PayPalSettings>, PayPalSettingsValidator>();
+builder.Services.AddOptions<PayPalSettings>()
+    .Bind(builder.Configuration.GetSection(PayPalSettings.SectionName))
+    .ValidateOnStart(); // the host refuses to start when a credential/currency/environment is missing or blank
+
+builder.Services.AddPayPalServerSdkClient(options =>
+    {
+        // Built once, when the client is first resolved; a rotated secret needs a restart.
+        var settings = builder.Configuration.GetSection(PayPalSettings.SectionName).Get<PayPalSettings>() ?? new PayPalSettings();
+        options.Oauth2 = new OAuth2ClientCredentials { ClientId = settings.ClientId, ClientSecret = settings.ClientSecret };
+        // BaseUrl, when set, is used verbatim for every call - the OAuth token request resolves through the same server node.
+        if (!string.IsNullOrWhiteSpace(settings.BaseUrl))
+            options.Server.Default.Sandbox.BaseUrl = settings.BaseUrl;
+        options.Timeout = TimeSpan.FromSeconds(30); // per attempt; PayPalGateway adds a total budget per call
+        options.Logging = options.Logging with { LogRequestBody = false, LogRequestHeaders = false, LogResponseHeaders = false };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<KeyedLocks>();
+builder.Services.AddSingleton<PayPalGateway>();
+builder.Services.AddScoped<PaymentService>();
+// ----------------------------------------------------------------------------------------------------------------
+
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
