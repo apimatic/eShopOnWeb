@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using System.Text.Json;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -32,7 +34,19 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is PaymentException payment)
+        {
+            // Only caller-safe text: PaymentException never carries SDK type names, URLs or card data.
+            context.Response.StatusCode = payment.StatusCode;
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                statusCode = payment.StatusCode,
+                code = payment.Code,
+                message = payment.Message,
+                debugId = payment.DebugId
+            }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()

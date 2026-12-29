@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +53,29 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- PayPal (settings from the "PayPal:" section; secrets via user-secrets / environment, never the repo) ----
+builder.Configuration.AddEnvironmentVariables();
+var payPalSettings = builder.Configuration.GetSection(PayPalSettings.SectionName).Get<PayPalSettings>() ?? new PayPalSettings();
+payPalSettings.Validate(); // the host refuses to start on missing/blank credentials or currency
+builder.Services.Configure<PayPalSettings>(builder.Configuration.GetSection(PayPalSettings.SectionName));
+builder.Services.AddPayPalServerSdkClient(options =>
+{
+    options.Oauth2 = new OAuth2ClientCredentials
+    {
+        ClientId = payPalSettings.ClientId!.Trim(),
+        ClientSecret = payPalSettings.ClientSecret!.Trim()
+    };
+    // Optional override, used verbatim for every call including the OAuth token request.
+    if (!string.IsNullOrWhiteSpace(payPalSettings.BaseUrl))
+        options.Server.Default.Sandbox.BaseUrl = payPalSettings.BaseUrl;
+    options.Timeout = TimeSpan.FromSeconds(20); // per attempt; the request-level budget lives in PaymentService
+    // Request bodies carry card data: never logged. LoggerFactory is filled from the container (so PAY_PAL_SERVER_SDK_LOG cannot arm body logging).
+    options.Logging = new PayPalServerSdk.Core.Configuration.LoggingOptions { LogRequestBody = false, LogRequestHeaders = false };
+});
+builder.Services.AddSingleton<KeyedLock>();
+builder.Services.AddScoped<PayPalGateway>();
+builder.Services.AddScoped<PaymentService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
