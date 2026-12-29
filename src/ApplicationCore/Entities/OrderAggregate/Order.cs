@@ -35,6 +35,13 @@ public class Order : BaseEntity, IAggregateRoot
     //https://msdn.microsoft.com/en-us/library/e78dcd75(v=vs.110).aspx 
     public IReadOnlyCollection<OrderItem> OrderItems => _orderItems.AsReadOnly();
 
+    public OrderState State { get; private set; } = OrderState.AwaitingPayment;
+
+    public void MarkAuthorized() => State = OrderState.Authorized;
+    public void MarkFulfilled() => State = OrderState.Fulfilled;
+    public void MarkCancelled() => State = OrderState.Cancelled;
+    public void MarkRefunded(bool fully) => State = fully ? OrderState.Refunded : OrderState.PartiallyRefunded;
+
     public decimal Total()
     {
         var total = 0m;

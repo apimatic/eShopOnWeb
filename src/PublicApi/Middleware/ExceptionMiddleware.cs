@@ -41,6 +41,23 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is PaymentException payment)
+        {
+            context.Response.StatusCode = payment.Failure switch
+            {
+                PaymentFailure.Invalid => (int)HttpStatusCode.BadRequest,
+                PaymentFailure.NotFound => (int)HttpStatusCode.NotFound,
+                PaymentFailure.Conflict => (int)HttpStatusCode.Conflict,
+                PaymentFailure.Declined => (int)HttpStatusCode.UnprocessableEntity,
+                PaymentFailure.ActionRequired => (int)HttpStatusCode.UnprocessableEntity,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = payment.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
