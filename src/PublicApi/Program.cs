@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,6 +15,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Payments;
+using PayPalServerSdk;
+using PayPalServerSdk.Core.Authentication.OAuth2.ClientCredentials;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +54,27 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// --- PayPal payments -------------------------------------------------------------------------
+// Settings come from the PayPal: section (user-secrets / environment); the host refuses to start without them.
+builder.Configuration.AddEnvironmentVariables();
+var payPalSettings = PayPalSettings.Load(builder.Configuration);
+payPalSettings.Validate();
+builder.Services.AddSingleton(payPalSettings);
+builder.Services.AddPayPalServerSdkClient(options =>
+    {
+        options.Oauth2 = new OAuth2ClientCredentials { ClientId = payPalSettings.ClientId, ClientSecret = payPalSettings.ClientSecret };
+        options.Timeout = TimeSpan.FromSeconds(30);   // per attempt; whole-call budgets live in the services
+        if (!string.IsNullOrWhiteSpace(payPalSettings.BaseUrl))
+            options.Server.Default.Sandbox.BaseUrl = payPalSettings.BaseUrl!;   // used for every call, token request included
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<Turns>();
+builder.Services.AddSingleton<PayPalGateway>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<PaymentMethodService>();
+builder.Services.AddScoped<ReconciliationService>();
+// ---------------------------------------------------------------------------------------------
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
