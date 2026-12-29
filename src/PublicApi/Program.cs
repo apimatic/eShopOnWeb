@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Payments;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -36,6 +37,15 @@ Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configu
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
         .AddEntityFrameworkStores<AppIdentityDbContext>()
         .AddDefaultTokenProviders();
+
+// PayPal: the PayPal:* keys come from user-secrets / configuration; fall back to the PAYPAL_* variables.
+foreach (var (setting, variable) in new[] { ("ClientId", "PAYPAL_CLIENT_ID"), ("ClientSecret", "PAYPAL_CLIENT_SECRET"),
+    ("Environment", "PAYPAL_ENVIRONMENT"), ("Currency", "PAYPAL_CURRENCY"), ("BaseUrl", "PAYPAL_BASE_URL") })
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[$"PayPal:{setting}"]) && Environment.GetEnvironmentVariable(variable) is { Length: > 0 } v)
+        builder.Configuration[$"PayPal:{setting}"] = v;
+}
+builder.Services.AddPayPalPayments(builder.Configuration);
 
 builder.Services.AddScoped(typeof(IRepository<>), typeof(EfRepository<>));
 builder.Services.AddScoped(typeof(IReadRepository<>), typeof(EfRepository<>));
