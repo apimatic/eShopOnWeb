@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Ardalis.GuardClauses;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
@@ -34,6 +34,18 @@ public class Order : BaseEntity, IAggregateRoot
     // It's much cheaper than .ToList() because it will not have to copy all items in a new collection. (Just one heap alloc for the wrapper instance)
     //https://msdn.microsoft.com/en-us/library/e78dcd75(v=vs.110).aspx 
     public IReadOnlyCollection<OrderItem> OrderItems => _orderItems.AsReadOnly();
+
+    public OrderStatus Status { get; private set; } = OrderStatus.AwaitingPayment;
+
+    /// <summary>Payment state held at PayPal for this order; null until a payment is attempted.</summary>
+    public OrderPayment? Payment { get; private set; }
+
+    public OrderPayment EnsurePayment(string currency)
+    {
+        return Payment ??= new OrderPayment(currency, Total());
+    }
+
+    public void SetStatus(OrderStatus status) => Status = status;
 
     public decimal Total()
     {
