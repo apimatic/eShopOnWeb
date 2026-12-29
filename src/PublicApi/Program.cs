@@ -14,6 +14,9 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -48,6 +51,27 @@ builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
+
+// Maxio subscription billing. Settings come from the "Maxio:" section; the host refuses to start without them.
+// (Environment variables are added to the configuration before this section is read, see below.)
+builder.Configuration.AddEnvironmentVariables();
+var maxioSettings = MaxioSettings.Load(builder.Configuration);
+builder.Services.Configure<MaxioSettings>(builder.Configuration.GetSection(MaxioSettings.SectionName));
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        options.BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey, Password = "x" };
+        options.Timeout = TimeSpan.FromSeconds(20); // per attempt; the whole call is bounded in MaxioSubscriptionService
+        options.Logging = options.Logging with { LogRequestBody = false };
+        if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+            options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl; // used verbatim
+        else
+            options.Server.Production.Us.Site = maxioSettings.Subdomain;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton<IMaxioSubscriptionService, MaxioSubscriptionService>();
 
 builder.Services.AddMemoryCache();
 
