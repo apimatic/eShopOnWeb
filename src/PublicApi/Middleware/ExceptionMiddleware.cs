@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
@@ -32,7 +33,28 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is SubscriptionBillingException billingException)
+        {
+            // Billing failures carry their own caller-safe message and HTTP status (see SubscriptionBillingErrorKind).
+            context.Response.StatusCode = billingException.HttpStatusCode;
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message,
+                Errors = billingException.ProviderErrors,
+            }));
+        }
+        else if (exception is BadHttpRequestException badRequest)
+        {
+            // Malformed input (e.g. a non-numeric route id or an unreadable JSON body) is the caller's error, not a 500.
+            context.Response.StatusCode = badRequest.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "The request is malformed."
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
