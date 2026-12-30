@@ -13,9 +13,13 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            return _application.CreateClient(HttpsOptions);
         }
     }
+
+    // Start on HTTPS so a redirect cannot discard the test client's bearer header.
+    internal static WebApplicationFactoryClientOptions HttpsOptions =>
+        new() { BaseAddress = new System.Uri("https://localhost") };
 
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
