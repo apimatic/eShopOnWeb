@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.ApplicationCore.Subscriptions;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -16,11 +18,32 @@ public class ExceptionMiddleware
         _next = next;
     }
 
-    public async Task InvokeAsync(HttpContext httpContext)
+    public async Task InvokeAsync(HttpContext httpContext, ILogger<ExceptionMiddleware> logger)
     {
         try
         {
             await _next(httpContext);
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The caller disconnected.
+        }
+        catch (BillingException ex)
+        {
+            var (status, message) = ex.Failure switch
+            {
+                BillingFailure.UnknownPlan => (400, "Select an available subscription plan."),
+                BillingFailure.ClosedSubscription => (409, "This subscription has ended. Contact support to restart it."),
+                BillingFailure.Rejected => (422, "The billing provider could not accept this enrollment."),
+                BillingFailure.Unavailable => (503, "Billing is temporarily unavailable. Check your subscriptions before retrying."),
+                _ => (502, "The billing provider returned an unexpected response.")
+            };
+            if (status >= 500)
+            {
+                logger.LogWarning("Billing request {TraceId} failed with {Failure}", httpContext.TraceIdentifier, ex.Failure);
+            }
+
+            await Results.Problem(statusCode: status, title: message).ExecuteAsync(httpContext);
         }
         catch (Exception ex)
         {
