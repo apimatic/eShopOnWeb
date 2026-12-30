@@ -1,14 +1,18 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Billing;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly RequestDelegate _next;
 
     public ExceptionMiddleware(RequestDelegate next)
@@ -32,7 +36,20 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is SubscriptionBillingException billingException)
+        {
+            // Billing failures carry a caller-safe message (never SDK internals) and the provider's actionable reasons.
+            context.Response.StatusCode = billingException.HttpStatusCode;
+            if (billingException.Kind is BillingFailureKind.ProviderUnavailable or BillingFailureKind.OutcomeUnknown)
+                context.Response.Headers.RetryAfter = "30";
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new SubscriptionErrorResponse
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message,
+                Errors = billingException.Details,
+            }, JsonOptions));
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
