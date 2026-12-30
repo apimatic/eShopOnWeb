@@ -20,6 +20,11 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
@@ -51,9 +56,61 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
+var maxioSection = builder.Configuration.GetSection(MaxioBillingSettings.SectionName);
+builder.Services.AddOptions<MaxioBillingSettings>()
+    .Bind(maxioSection)
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ApiKey), "Maxio:ApiKey is required.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.Subdomain), "Maxio:Subdomain is required.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ProductFamilyHandle), "Maxio:ProductFamilyHandle is required.")
+    .Validate(settings => string.IsNullOrWhiteSpace(settings.BaseUrl) ||
+                          Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var baseUrl) &&
+                          (baseUrl.Scheme == Uri.UriSchemeHttps || builder.Environment.IsDevelopment() && baseUrl.Scheme == Uri.UriSchemeHttp),
+        "Maxio:BaseUrl must be an absolute HTTPS URL (HTTP is allowed only in Development).")
+    .ValidateOnStart();
+
+var maxioSettings = maxioSection.Get<MaxioBillingSettings>() ?? new MaxioBillingSettings();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey!,
+        Password = "x"
+    };
+    options.Environment = ServerEnvironment.Us;
+    options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    }
+    options.Timeout = TimeSpan.FromSeconds(4);
+    options.Retry = new RetryOptions
+    {
+        MaxRetries = 1,
+        Delay = TimeSpan.FromMilliseconds(250),
+        BackoffFactor = 2,
+        MaxJitter = TimeSpan.FromMilliseconds(100)
+    };
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        LogRequestHeaders = false,
+        LogResponseHeaders = false
+    };
+})
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+
+builder.Services.AddScoped<ISubscriptionBillingService, MaxioSubscriptionBillingService>();
+builder.Services.AddHostedService<MaxioBillingReconciliationService>();
+
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
+    config.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultForbidScheme = JwtBearerDefaults.AuthenticationScheme;
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(config =>
@@ -160,6 +217,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
