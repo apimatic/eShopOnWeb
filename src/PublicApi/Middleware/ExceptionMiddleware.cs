@@ -22,6 +22,9 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        

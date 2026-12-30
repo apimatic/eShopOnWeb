@@ -6,6 +6,8 @@ namespace Microsoft.eShopWeb.Infrastructure.Identity;
 
 public class AppIdentityDbContext : IdentityDbContext<ApplicationUser>
 {
+    public DbSet<BillingWriteClaim> BillingWriteClaims => Set<BillingWriteClaim>();
+
     public AppIdentityDbContext(DbContextOptions<AppIdentityDbContext> options)
         : base(options)
     {
