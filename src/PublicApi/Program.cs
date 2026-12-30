@@ -5,6 +5,7 @@ using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
@@ -20,15 +21,49 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using System.Net.Http;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Use to force loading of appsettings.json of test project.
+builder.Configuration.AddConfigurationFile("appsettings.test.json");
+
+// Conventional environment variables are mapped into the same configuration section
+// as user secrets, without persisting their values in the repository.
+foreach (var (keyName, variable) in new[] {
+    ("Maxio:ApiKey", "MAXIO_API_KEY"),
+    ("Maxio:Subdomain", "MAXIO_SITE_SUBDOMAIN"),
+    ("Maxio:ProductFamilyHandle", "MAXIO_DEFAULT_PRODUCT_FAMILY") })
+{
+    if (string.IsNullOrWhiteSpace(builder.Configuration[keyName]) &&
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)))
+        builder.Configuration[keyName] = Environment.GetEnvironmentVariable(variable);
+}
+
+var maxio = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxio.ApiKey)) throw new InvalidOperationException("Maxio:ApiKey is required.");
+if (string.IsNullOrWhiteSpace(maxio.ProductFamilyHandle)) throw new InvalidOperationException("Maxio:ProductFamilyHandle is required.");
+if (string.IsNullOrWhiteSpace(maxio.Subdomain) && string.IsNullOrWhiteSpace(maxio.BaseUrl))
+    throw new InvalidOperationException("Maxio:Subdomain or Maxio:BaseUrl is required.");
+builder.Services.AddSingleton(maxio);
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey, Password = "x" };
+    options.Timeout = TimeSpan.FromSeconds(5);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+    else options.Server.Production.Us.Site = maxio.Subdomain;
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddScoped<SubscriptionBillingService>();
+
 builder.Services.AddEndpoints();
 
-// Use to force loading of appsettings.json of test project
-builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -145,6 +180,10 @@ using (var scope = app.Services.CreateScope())
     {
         app.Logger.LogError(ex, "An error occurred seeding the DB.");
     }
+
+    // Billing writes require a working claim store; never serve traffic without it.
+    var claimStore = scopedProvider.GetRequiredService<CatalogContext>();
+    await claimStore.BillingClaims.AsNoTracking().AnyAsync();
 }
 
 if (app.Environment.IsDevelopment())
@@ -160,6 +199,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
