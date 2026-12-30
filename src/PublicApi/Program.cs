@@ -13,6 +13,10 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +54,37 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio billing: refuse to start without credentials, rather than failing on the first call.
+var maxio = MaxioSettings.LoadAndValidate(builder.Configuration);
+builder.Services.AddSingleton(maxio);
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        options.BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey!, Password = "x" };
+        options.Environment = maxio.IsEu ? ServerEnvironment.Eu : ServerEnvironment.Us;
+        options.Timeout = TimeSpan.FromSeconds(20); // per attempt
+        // BaseUrl, when set, is used verbatim as the API base address; otherwise the subdomain derives it.
+        if (maxio.IsEu)
+        {
+            options.Server.Production.Eu.Site = maxio.Subdomain!;
+            if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Eu.BaseUrl = maxio.BaseUrl!;
+        }
+        else
+        {
+            options.Server.Production.Us.Site = maxio.Subdomain!;
+            if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Us.BaseUrl = maxio.BaseUrl!;
+        }
+        options.Logging = new MaxioAdvancedBilling.Core.Configuration.LoggingOptions
+        {
+            LoggerFactory = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Warning)),
+            LogRequestBody = false // customer personal data travels in request bodies
+        };
+        options.Hooks = [MaxioGateway.CaptureErrorBodyHook()];
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<Turns>();
+builder.Services.AddSingleton<MaxioGateway>();
+builder.Services.AddScoped<BillingService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
