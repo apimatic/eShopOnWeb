@@ -1,8 +1,10 @@
 ﻿using System;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.eShopWeb.ApplicationCore.Billing;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
@@ -32,7 +34,19 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is SubscriptionBillingException billingException)
+        {
+            context.Response.StatusCode = StatusCodeFor(billingException.Kind);
+            // Only caller-safe text: the provider exception (inner) is never written to the response.
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                statusCode = context.Response.StatusCode,
+                message = billingException.Message,
+                details = billingException.Details,
+                traceId = context.TraceIdentifier,
+            }));
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -51,4 +65,15 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static int StatusCodeFor(BillingFailureKind kind) => kind switch
+    {
+        BillingFailureKind.InvalidRequest => StatusCodes.Status400BadRequest,
+        BillingFailureKind.NotFound => StatusCodes.Status404NotFound,
+        BillingFailureKind.Conflict => StatusCodes.Status409Conflict,
+        BillingFailureKind.Rejected => StatusCodes.Status422UnprocessableEntity,
+        BillingFailureKind.ProviderTimeout => StatusCodes.Status504GatewayTimeout,
+        BillingFailureKind.OutcomeUnknown => StatusCodes.Status502BadGateway,
+        _ => StatusCodes.Status503ServiceUnavailable,
+    };
 }
