@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.PublicApi.AuthEndpoints;
+using System.Collections.Generic;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -16,6 +18,16 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
+
+        // Non-secret placeholder Maxio settings: the host refuses to start without them, and the base URL
+        // cannot resolve, so no test can reach a real Maxio site.
+        builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Maxio:ApiKey"] = "test-api-key",
+            ["Maxio:Subdomain"] = "test-site",
+            ["Maxio:ProductFamilyHandle"] = "test-family",
+            ["Maxio:BaseUrl"] = "https://maxio.invalid",
+        }));
 
         // Add mock/test services to the builder here
         builder.ConfigureServices(services =>
