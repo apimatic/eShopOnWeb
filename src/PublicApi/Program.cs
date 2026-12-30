@@ -14,6 +14,12 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using Microsoft.Extensions.Options;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +56,34 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// --- Maxio subscription billing ---------------------------------------------------------------
+// Settings come from the "Maxio:" section (user-secrets / environment); the host refuses to start
+// when a required one is missing or blank.
+builder.Services.AddSingleton<IValidateOptions<MaxioOptions>, MaxioOptionsValidator>();
+builder.Services.AddOptions<MaxioOptions>()
+    .Bind(builder.Configuration.GetSection(MaxioOptions.SectionName))
+    .ValidateOnStart();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        // Runs once, when the client is first resolved: a rotated key needs a restart.
+        var maxio = builder.Configuration.GetSection(MaxioOptions.SectionName).Get<MaxioOptions>() ?? new MaxioOptions();
+        options.BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey!, Password = "x" };
+        options.Environment = ServerEnvironment.Us;
+        if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+            options.Server.Production.Us.BaseUrl = maxio.BaseUrl.Trim();
+        else
+            options.Server.Production.Us.Site = maxio.Subdomain!.Trim();
+        options.Timeout = TimeSpan.FromSeconds(15);           // per attempt; the whole-call budget is enforced in the service
+        options.Retry = new RetryOptions { MaxRetries = 2 };   // reads only; every write passes MaxRetries = 0
+        options.Logging = new LoggingOptions { LogRequestBody = false };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddSingleton<SubscriptionTurns>();
+builder.Services.AddScoped<ISubscriptionService, MaxioSubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
