@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -51,13 +52,16 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(config =>
 {
+    var signingKey = builder.Configuration["Jwt:SigningKey"] ?? AuthorizationConstants.JWT_SECRET_KEY;
+    var key = Encoding.UTF8.GetBytes(signingKey);
     config.RequireHttpsMetadata = false;
     config.SaveToken = true;
     config.TokenValidationParameters = new TokenValidationParameters
@@ -84,6 +88,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+builder.Services.AddSubscriptionBilling(builder.Configuration);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -124,6 +129,12 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+var configuredSigningKey = app.Configuration["Jwt:SigningKey"];
+if (!app.Environment.IsDevelopment() && (string.IsNullOrWhiteSpace(configuredSigningKey) || configuredSigningKey == AuthorizationConstants.JWT_SECRET_KEY))
+    throw new InvalidOperationException("A private Jwt:SigningKey is required outside development.");
+if (Encoding.UTF8.GetByteCount(configuredSigningKey ?? AuthorizationConstants.JWT_SECRET_KEY) < 32)
+    throw new InvalidOperationException("Jwt:SigningKey must be at least 32 UTF-8 bytes.");
+
 app.Logger.LogInformation("PublicApi App created...");
 
 app.Logger.LogInformation("Seeding Database...");
@@ -160,6 +171,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.

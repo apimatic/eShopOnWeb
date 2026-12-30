@@ -10,6 +10,7 @@ namespace PublicApiIntegrationTests
 {
     public class ApiTokenHelper
     {
+        public const string TestSigningKey = "test-only-signing-key-that-is-at-least-32-bytes";
         public static string GetAdminUserToken()
         {
             string userName = "admin@microsoft.com";
@@ -35,7 +36,7 @@ namespace PublicApiIntegrationTests
                 claims.Add(new Claim(ClaimTypes.Role, role));
             }
 
-            var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+            var key = Encoding.ASCII.GetBytes(TestSigningKey);
             var tokenDescriptor = new SecurityTokenDescriptor
             {
                 Subject = new ClaimsIdentity(claims.ToArray()),

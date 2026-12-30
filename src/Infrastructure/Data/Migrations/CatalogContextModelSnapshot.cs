@@ -16,6 +16,13 @@ namespace Microsoft.eShopWeb.Infrastructure.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
+            modelBuilder.Entity("Microsoft.eShopWeb.Infrastructure.Data.BillingClaim", b =>
+                {
+                    b.Property<string>("Key").HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<bool>("Complete").HasColumnType("bit");
+                    b.HasKey("Key");
+                    b.ToTable("BillingClaims");
+                });
             modelBuilder
                 .HasAnnotation("ProductVersion", "6.0.0")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
