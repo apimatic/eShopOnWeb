@@ -18,10 +18,16 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using System.Net.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -30,6 +36,36 @@ builder.Services.AddEndpoints();
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
+
+builder.Services.AddSingleton(sp =>
+{
+    var settings = sp.GetRequiredService<IConfiguration>().GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+    if (string.IsNullOrWhiteSpace(settings.ApiKey) || string.IsNullOrWhiteSpace(settings.Subdomain) ||
+        string.IsNullOrWhiteSpace(settings.ProductFamilyHandle))
+        throw new InvalidOperationException("Maxio:ApiKey, Maxio:Subdomain and Maxio:ProductFamilyHandle are required.");
+    if (!string.IsNullOrWhiteSpace(settings.BaseUrl) &&
+        (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var uri) ||
+         (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)))
+        throw new InvalidOperationException("Maxio:BaseUrl must be an absolute HTTP(S) URL.");
+    return settings;
+});
+builder.Services.AddSingleton(sp =>
+{
+    var maxioSettings = sp.GetRequiredService<MaxioSettings>();
+    var options = new MaxioAdvancedBillingClientOptions
+    {
+        BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" },
+        Timeout = TimeSpan.FromSeconds(5),
+        Retry = new RetryOptions { MaxRetries = 1 },
+        Logging = new LoggingOptions { LoggerFactory = sp.GetRequiredService<ILoggerFactory>(), LogRequestBody = false }
+    };
+    options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl)) options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    var http = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+        { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    return new MaxioAdvancedBillingClient(http, options);
+});
+builder.Services.AddScoped<SubscriptionService>();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
@@ -51,10 +87,11 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(config =>
 {
@@ -63,11 +100,18 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
         ValidateIssuer = false,
         ValidateAudience = false
     };
 });
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IConfiguration>((options, configuration) =>
+    {
+        var signingKey = configuration["Jwt:SigningKey"];
+        if (string.IsNullOrWhiteSpace(signingKey) || Encoding.UTF8.GetByteCount(signingKey) < 32 || signingKey == AuthorizationConstants.JWT_SECRET_KEY)
+            throw new InvalidOperationException("Jwt:SigningKey must be a unique secret of at least 32 bytes.");
+        options.TokenValidationParameters.IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey));
+    });
 
 const string CORS_POLICY = "CorsPolicy";
 builder.Services.AddCors(options =>
@@ -123,6 +167,8 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<MaxioSettings>();
+_ = app.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>().Get(JwtBearerDefaults.AuthenticationScheme);
 
 app.Logger.LogInformation("PublicApi App created...");
 
@@ -160,6 +206,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.

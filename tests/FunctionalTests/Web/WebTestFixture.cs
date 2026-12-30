@@ -16,6 +16,14 @@ public class TestApplication : WebApplicationFactory<IBasketViewModelService>
 {
     private readonly string _environment = "Development";
 
+    public new System.Net.Http.HttpClient CreateClient() => CreateClient(new WebApplicationFactoryClientOptions());
+
+    public new System.Net.Http.HttpClient CreateClient(WebApplicationFactoryClientOptions options)
+    {
+        options.BaseAddress = new Uri("https://localhost");
+        return base.CreateClient(options);
+    }
+
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);
