@@ -12,8 +12,24 @@
 		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
 		<PackageReference Include="System.IdentityModel.Tokens.Jwt" />
 	</ItemGroup>
+	<PropertyGroup>
+		<!--
+		  The Maxio Advanced Billing .NET SDK is not published to NuGet; it ships as source inside the
+		  Claude Code "maxio" plugin. The default below assumes the plugin's marketplace checkout sits next
+		  to this repository. On another machine / CI agent, point it at your copy:
+		    dotnet build -p:MaxioSdkProjectPath=/path/to/maxio/sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj
+		  or set the MaxioSdkProjectPath environment variable.
+		  The SDK requires the .NET 10 SDK (C# 14) to compile; this project still targets net8.0 and
+		  consumes the SDK's netstandard2.0 build.
+		-->
+		<MaxioSdkProjectPath Condition="'$(MaxioSdkProjectPath)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProjectPath>
+	</PropertyGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+		<ProjectReference Include="$(MaxioSdkProjectPath)" />
+	</ItemGroup>
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
