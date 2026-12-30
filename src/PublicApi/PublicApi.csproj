@@ -6,6 +6,10 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
     <Nullable>enable</Nullable>
+    <MaxioPluginVersion>0.1.0</MaxioPluginVersion>
+    <MaxioPluginCache Condition="'$(MaxioPluginCache)' == '' and '$(CODEX_HOME)' != ''">$(CODEX_HOME)/plugins/cache</MaxioPluginCache>
+    <MaxioPluginCache Condition="'$(MaxioPluginCache)' == ''">$(MSBuildThisFileDirectory)../../../codex-home/plugins/cache</MaxioPluginCache>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MaxioPluginCache)/bench-maxio-plugin-arms/maxio-advanced-billing/$(MaxioPluginVersion)/sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj</MaxioSdkProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,8 +38,13 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <ProjectReference Include="$(MaxioSdkProject)" />
   </ItemGroup>
 
+
+  <Target Name="CheckMaxioSdk" BeforeTargets="ResolveProjectReferences" Condition="!Exists('$(MaxioSdkProject)')">
+    <Error Text="The Maxio Advanced Billing plugin SDK was not found. Set the MaxioSdkProject MSBuild property to the installed MaxioAdvancedBilling.csproj." />
+  </Target>
 
 </Project>
 
