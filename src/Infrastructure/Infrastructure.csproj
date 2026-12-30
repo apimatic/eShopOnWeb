@@ -12,8 +12,24 @@
 		<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
 		<PackageReference Include="System.IdentityModel.Tokens.Jwt" />
 	</ItemGroup>
+	<PropertyGroup>
+		<!--
+		  The Maxio Advanced Billing .NET SDK is not published to NuGet; it ships as source inside the
+		  maxio Claude Code plugin. The default path below points at the plugin's install location next to
+		  this clone. Override it per machine/CI with  -p:MaxioSdkProject=<path to MaxioAdvancedBilling.csproj>
+		  or the MaxioSdkProject environment variable.
+		-->
+		<MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+	</PropertyGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+		<ProjectReference Include="$(MaxioSdkProject)" />
+	</ItemGroup>
+	<Target Name="EnsureMaxioSdkProjectExists" BeforeTargets="ResolveProjectReferences;CollectPackageReferences">
+		<Error Condition="!Exists('$(MaxioSdkProject)')" Text="Maxio Advanced Billing SDK project not found at '$(MaxioSdkProject)'. Install the maxio plugin or set MaxioSdkProject to the path of MaxioAdvancedBilling.csproj." />
+	</Target>
+	<ItemGroup>
+		<InternalsVisibleTo Include="UnitTests" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
