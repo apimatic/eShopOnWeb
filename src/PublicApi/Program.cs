@@ -1,7 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Net.Http;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -31,6 +36,31 @@ builder.Services.AddEndpoints();
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxioSettings.ApiKey) || string.IsNullOrWhiteSpace(maxioSettings.ProductFamilyHandle) ||
+    (string.IsNullOrWhiteSpace(maxioSettings.BaseUrl) && string.IsNullOrWhiteSpace(maxioSettings.Subdomain)))
+    throw new InvalidOperationException("Maxio:ApiKey, Maxio:ProductFamilyHandle and either Maxio:Subdomain or Maxio:BaseUrl are required.");
+builder.Services.AddSingleton(maxioSettings);
+builder.Services.AddSingleton(sp =>
+{
+    var options = new MaxioAdvancedBillingClientOptions
+    {
+        BasicAuth = new BasicAuthCredentials { Username = maxioSettings.ApiKey!, Password = "x" },
+        Timeout = TimeSpan.FromSeconds(8),
+        Retry = new RetryOptions { MaxRetries = 1 },
+        Logging = new LoggingOptions { LoggerFactory = sp.GetRequiredService<ILoggerFactory>(), LogRequestBody = false },
+    };
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    else
+        options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    return new MaxioAdvancedBillingClient(new HttpClient(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan }, options);
+});
+builder.Services.AddScoped<SubscriptionService>();
+
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
@@ -51,10 +81,21 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var signingKey = builder.Configuration["Auth:JwtSigningKey"];
+if (string.IsNullOrWhiteSpace(signingKey))
+{
+    if (!builder.Environment.IsDevelopment())
+        throw new InvalidOperationException("Auth:JwtSigningKey is required outside development.");
+    signingKey = AuthorizationConstants.JWT_SECRET_KEY;
+}
+var key = Encoding.UTF8.GetBytes(signingKey);
+if (key.Length < 32) throw new InvalidOperationException("Auth:JwtSigningKey must be at least 32 UTF-8 bytes.");
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultForbidScheme = JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(config =>
 {
@@ -139,7 +180,8 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager,
+            app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Docker"));
     }
     catch (Exception ex)
     {
@@ -160,6 +202,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
