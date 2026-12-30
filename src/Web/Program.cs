@@ -58,6 +58,7 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
                            .AddDefaultTokenProviders();
 
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
+builder.Services.AddSingleton(new JwtSigningKey(IdentityTokenClaimService.SigningKey(builder.Configuration, builder.Environment.IsDevelopment())));
 builder.Configuration.AddEnvironmentVariables();
 builder.Services.AddCoreServices(builder.Configuration);
 builder.Services.AddWebServices(builder.Configuration);
@@ -130,7 +131,10 @@ using (var scope = app.Services.CreateScope())
         var userManager = scopedProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var roleManager = scopedProvider.GetRequiredService<RoleManager<IdentityRole>>();
         var identityContext = scopedProvider.GetRequiredService<AppIdentityDbContext>();
-        await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        if (app.Environment.IsDevelopment())
+            await AppIdentityDbContextSeed.SeedAsync(identityContext, userManager, roleManager);
+        else if (identityContext.Database.IsSqlServer())
+            await identityContext.Database.MigrateAsync();
     }
     catch (Exception ex)
     {
