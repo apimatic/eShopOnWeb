@@ -13,6 +13,7 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Billing;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -51,7 +52,22 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var billingConfigured = builder.Services.AddMaxioBilling(builder.Configuration);
+var configuredSigningKey = builder.Configuration["Jwt:SigningKey"];
+if (billingConfigured && !builder.Environment.IsDevelopment()
+    && (string.IsNullOrWhiteSpace(configuredSigningKey) || configuredSigningKey == AuthorizationConstants.JWT_SECRET_KEY))
+{
+    throw new InvalidOperationException("Configure Jwt:SigningKey with a deployment-specific key before enabling billing.");
+}
+
+var key = Encoding.UTF8.GetBytes(configuredSigningKey ?? AuthorizationConstants.JWT_SECRET_KEY);
+if (key.Length < 32)
+{
+    throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes.");
+}
+
+var signingKey = new SymmetricSecurityKey(key);
+builder.Services.AddSingleton(signingKey);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,7 +79,7 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKey = signingKey,
         ValidateIssuer = false,
         ValidateAudience = false
     };
@@ -160,6 +176,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.

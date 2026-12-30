@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Billing;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -21,6 +22,10 @@ public class ExceptionMiddleware
         try
         {
             await _next(httpContext);
+        }
+        catch (SubscriptionBillingException ex)
+        {
+            await Results.Problem(detail: ex.Message, statusCode: ex.StatusCode).ExecuteAsync(httpContext);
         }
         catch (Exception ex)
         {
