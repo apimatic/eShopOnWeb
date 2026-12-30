@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
+using MaxioAdvancedBilling;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -13,7 +15,9 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -48,6 +52,34 @@ builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
+
+// --- Maxio subscription billing ---------------------------------------------------------
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.SectionName))
+    .ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<MaxioSettings>, MaxioSettingsValidator>();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        var maxio = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+        options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials
+        {
+            Username = maxio.ApiKey!,
+            Password = "x"
+        };
+        if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+            options.Server.Production.Us.BaseUrl = maxio.BaseUrl;   // used verbatim
+        else
+            options.Server.Production.Us.Site = maxio.Subdomain!;
+        options.Timeout = TimeSpan.FromSeconds(10);                 // per attempt; the whole call is bounded in MaxioSubscriptionService
+        // Request bodies carry personal data: LogRequestBody stays at its default (off) and the container's
+        // ILoggerFactory is assigned by the extension, so MAXIO_ADVANCED_BILLING_LOG cannot force body logging.
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddSingleton<MaxioSubscriptionService>();
 
 builder.Services.AddMemoryCache();
 
