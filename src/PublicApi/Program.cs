@@ -18,6 +18,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -50,6 +54,23 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio subscription billing (settings from the "Maxio:" section; secrets from user-secrets/environment)
+builder.Services.AddOptions<MaxioSettings>().Bind(builder.Configuration.GetSection(MaxioSettings.SectionName)).ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<MaxioSettings>, MaxioSettingsValidator>();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    var maxio = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+    options.BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey!, Password = "x" };
+    options.Timeout = TimeSpan.FromSeconds(15); // per attempt; the whole call is bounded in MaxioSubscriptionService
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+        options.Server.Production.Us.BaseUrl = maxio.BaseUrl.Trim();
+    else
+        options.Server.Production.Us.Site = maxio.Subdomain!;
+})
+.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddSingleton<ISubscriptionService, MaxioSubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
