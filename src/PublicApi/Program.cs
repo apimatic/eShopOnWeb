@@ -13,8 +13,14 @@ using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using System.Net.Http;
+using System.Threading;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -50,6 +56,33 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- Maxio subscription billing -------------------------------------------------------------
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.CONFIG_NAME))
+    .Validate(s => { s.Validate(); return true; })   // throws a descriptive message; never echoes a value
+    .ValidateOnStart();                              // the host refuses to start when a setting is missing
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        // Runs once, when the client is first resolved: a rotated key takes effect on restart.
+        var settings = builder.Configuration.GetSection(MaxioSettings.CONFIG_NAME).Get<MaxioSettings>() ?? new MaxioSettings();
+        settings.Validate();
+        options.Environment = ServerEnvironment.Us;
+        options.Server.Production.Us.Site = settings.Subdomain!;
+        if (!string.IsNullOrWhiteSpace(settings.BaseUrl))
+            options.Server.Production.Us.BaseUrl = settings.BaseUrl;   // verbatim override
+        options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials
+        {
+            Username = settings.ApiKey!,
+            Password = "x"   // Maxio ignores the password when the username is an API key
+        };
+        options.Timeout = TimeSpan.FromSeconds(10);   // per attempt; the whole-call budget lives in MaxioSubscriptionService
+        options.Logging = options.Logging with { LogRequestBody = false, LogRequestHeaders = false, LogResponseHeaders = false };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<Turns>();
+builder.Services.AddSingleton<MaxioSubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
