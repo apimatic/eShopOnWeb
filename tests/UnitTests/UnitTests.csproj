@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>   
     <Nullable>enable</Nullable>
@@ -31,6 +31,10 @@
 
   <ItemGroup>
     <Folder Include="ApplicationCore\Helpers\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\FakeMaxioHandler.cs" Link="Shared\FakeMaxioHandler.cs" />
   </ItemGroup>
 
 </Project>

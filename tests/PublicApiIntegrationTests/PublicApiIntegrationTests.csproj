@@ -34,4 +34,8 @@
     <ProjectReference Include="..\..\src\Web\Web.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\FakeMaxioHandler.cs" Link="Shared\FakeMaxioHandler.cs" />
+  </ItemGroup>
+
 </Project>
