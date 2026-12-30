@@ -36,6 +36,26 @@
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
   </ItemGroup>
 
+  <!--
+    Maxio Advanced Billing .NET SDK. It is not published to NuGet: it ships as source inside the
+    Claude Code "maxio" plugin and is built from there (never copied into this repository).
+    The default path assumes the plugin marketplace sits next to this clone; on any other machine
+    or CI agent point MaxioSdkProject at the plugin's copy, e.g.
+      dotnet build -p:MaxioSdkProject=<plugin-root>/sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj
+    or set a MaxioSdkProject environment variable.
+  -->
+  <PropertyGroup>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MaxioSdkProject)" />
+  </ItemGroup>
+
+  <Target Name="VerifyMaxioSdkProject" BeforeTargets="CollectPackageReferences;ResolveProjectReferences">
+    <Error Condition="!Exists('$(MaxioSdkProject)')" Text="Maxio Advanced Billing SDK project not found at '$(MaxioSdkProject)'. Install the Claude Code 'maxio' plugin and set the MaxioSdkProject MSBuild property (or environment variable) to its sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj." />
+  </Target>
+
 
 </Project>
 
