@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -21,6 +22,14 @@ public class ExceptionMiddleware
         try
         {
             await _next(httpContext);
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The caller disconnected before the request completed.
+        }
+        catch (MaxioException ex)
+        {
+            await Results.Problem(statusCode: ex.StatusCode, title: ex.Message).ExecuteAsync(httpContext);
         }
         catch (Exception ex)
         {

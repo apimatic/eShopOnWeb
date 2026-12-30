@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
+using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Microsoft.eShopWeb.Infrastructure.Identity;
@@ -14,20 +15,34 @@ namespace Microsoft.eShopWeb.Infrastructure.Identity;
 public class IdentityTokenClaimService : ITokenClaimsService
 {
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly SymmetricSecurityKey _signingKey;
 
-    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager)
+    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager, IConfiguration configuration)
     {
         _userManager = userManager;
+        _signingKey = GetSigningKey(configuration);
+    }
+
+    public static SymmetricSecurityKey GetSigningKey(IConfiguration configuration)
+    {
+        var key = Encoding.UTF8.GetBytes(configuration["Jwt:SigningKey"] ?? AuthorizationConstants.JWT_SECRET_KEY);
+        if (key.Length < 32)
+            throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes.");
+
+        return new SymmetricSecurityKey(key);
     }
 
     public async Task<string> GetTokenAsync(string userName)
     {
         var tokenHandler = new JwtSecurityTokenHandler();
-        var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
-        var claims = new List<Claim> { new Claim(ClaimTypes.Name, userName) };
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.Name, userName),
+            new(_userManager.Options.ClaimsIdentity.UserIdClaimType, user.Id)
+        };
 
         foreach (var role in roles)
         {
@@ -38,7 +53,7 @@ public class IdentityTokenClaimService : ITokenClaimsService
         {
             Subject = new ClaimsIdentity(claims.ToArray()),
             Expires = DateTime.UtcNow.AddDays(7),
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+            SigningCredentials = new SigningCredentials(_signingKey, SecurityAlgorithms.HmacSha256Signature)
         };
         var token = tokenHandler.CreateToken(tokenDescriptor);
         return tokenHandler.WriteToken(token);
