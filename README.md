@@ -171,3 +171,20 @@ We have some great contributions from the community, and while these aren't main
 [eShopOnWeb VB.NET](https://github.com/VBAndCs/eShopOnWeb_VB.NET) by Mohammad Hamdy Ghanem
 
 [FShopOnWeb](https://github.com/NitroDevs/FShopOnWeb) An F# take on eShopOnWeb by Sean G. Wright and Kyle McMaster
+
+## Subscription billing (Maxio Advanced Billing)
+
+`src/PublicApi` exposes recurring subscriptions backed by Maxio Advanced Billing (sandbox), in parallel to the basket/order flow. Maxio is the system of record; nothing is stored locally (the Maxio customer `reference` is the eShopOnWeb user id).
+
+Endpoints (JWT bearer): `GET /api/subscription-plans`, `POST /api/subscriptions` (`{"planHandle":"..."}`), `GET /api/my-subscriptions`, `POST /api/subscriptions/{id}/switch` (`{"planHandle":"..."}`), `POST /api/subscriptions/{id}/cancel`.
+
+Configuration (`Maxio:` section): `ApiKey`, `Subdomain`, `ProductFamilyHandle`, optional `BaseUrl` (used verbatim), optional `PaymentCollectionMethod` (default `remittance`) and `CallBudgetSeconds` (default 30). The host refuses to start if the first three are blank. Load them into user-secrets from the environment:
+
+```
+cd src/PublicApi
+dotnet user-secrets set "Maxio:ApiKey" "$MAXIO_API_KEY"
+dotnet user-secrets set "Maxio:Subdomain" "$MAXIO_SITE_SUBDOMAIN"
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "$MAXIO_DEFAULT_PRODUCT_FAMILY"
+```
+
+Run (no SQL Server needed): `DOTNET_ROLL_FORWARD=Major ASPNETCORE_ENVIRONMENT=Development UseOnlyInMemoryDatabase=true dotnet run --project src/PublicApi`, get a token from `POST /api/authenticate` (`demouser@microsoft.com` / `Pass@word1`), then call the endpoints with `Authorization: Bearer <token>`. The SDK is a machine-local `ProjectReference` to the maxio plugin's `sdk/dotnet`; re-point it where the plugin is installed elsewhere.

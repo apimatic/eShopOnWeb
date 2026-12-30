@@ -14,6 +14,8 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using MaxioAdvancedBilling;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +52,41 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// ---- Maxio subscription billing (Maxio is the system of record) ----
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.SectionName))
+    .Validate(s => MaxioSettings.Validate(s) is null, "Maxio settings are invalid; see log for the key.")
+    .ValidateOnStart();
+{
+    // Fail fast with a message naming the missing key (never its value).
+    var maxio = builder.Configuration.GetSection(MaxioSettings.SectionName).Get<MaxioSettings>() ?? new MaxioSettings();
+    if (MaxioSettings.Validate(maxio) is { } maxioProblem)
+        throw new InvalidOperationException(maxioProblem);
+
+    builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials
+        {
+            Username = maxio.ApiKey!,
+            Password = "x"
+        };
+        options.Timeout = TimeSpan.FromSeconds(10);            // per attempt; the call budget bounds the whole call
+        options.Retry = new MaxioAdvancedBilling.Core.Configuration.RetryOptions { MaxRetries = 2 };
+        options.Environment = MaxioAdvancedBilling.Servers.ServerEnvironment.Us;
+        if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+            options.Server.Production.Us.BaseUrl = maxio.BaseUrl;   // verbatim override
+        else
+            options.Server.Production.Us.Site = maxio.Subdomain!;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+}
+builder.Services.AddSingleton<Converge>();
+builder.Services.AddSingleton<ISubscriptionService, MaxioSubscriptionService>();
+builder.Services.AddScoped<SubscriptionFacade>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
