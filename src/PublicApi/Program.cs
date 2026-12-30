@@ -1,7 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
+using System.Threading;
 using BlazorShared;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,10 +20,12 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -26,6 +34,70 @@ using MinimalApi.Endpoint.Extensions;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpoints();
+
+builder.Services
+    .AddOptions<MaxioBillingSettings>()
+    .Bind(builder.Configuration.GetSection("Maxio"))
+    .ValidateDataAnnotations()
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ApiKey), "Maxio:ApiKey must be configured.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.Subdomain), "Maxio:Subdomain must be configured.")
+    .Validate(settings => !string.IsNullOrWhiteSpace(settings.ProductFamilyHandle), "Maxio:ProductFamilyHandle must be configured.")
+    .Validate(settings =>
+        string.IsNullOrEmpty(settings.BaseUrl) ||
+        Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp),
+        "Maxio:BaseUrl must be an absolute HTTP(S) URL when set.")
+    .ValidateOnStart();
+
+const string MAXIO_HTTP_CLIENT_NAME = "MaxioAdvancedBilling";
+builder.Services.AddHttpClient(MAXIO_HTTP_CLIENT_NAME, client => client.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })
+    .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+
+builder.Services.AddSingleton<MaxioAdvancedBillingClient>(serviceProvider =>
+{
+    var settings = serviceProvider.GetRequiredService<IOptions<MaxioBillingSettings>>().Value;
+    var options = new MaxioAdvancedBillingClientOptions
+    {
+        BasicAuth = new BasicAuthCredentials
+        {
+            Username = settings.ApiKey,
+            Password = "x"
+        },
+        Environment = ServerEnvironment.Us,
+        Timeout = TimeSpan.FromSeconds(5),
+        Retry = new RetryOptions
+        {
+            MaxRetries = 1,
+            MaxJitter = TimeSpan.FromMilliseconds(250)
+        },
+        Logging = new LoggingOptions
+        {
+            LoggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>(),
+            LogRequestBody = false
+        }
+    };
+
+    if (string.IsNullOrEmpty(settings.BaseUrl))
+    {
+        options.Server.Production.Us.Site = settings.Subdomain;
+    }
+    else
+    {
+        options.Server.Production.Us.BaseUrl = settings.BaseUrl;
+    }
+
+    var httpClient = serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(MAXIO_HTTP_CLIENT_NAME);
+    return new MaxioAdvancedBillingClient(httpClient, options);
+});
+
+builder.Services.AddAuthorization();
+builder.Services.AddSingleton<BillingRequestLocks>();
+builder.Services.AddScoped<SubscriptionBillingService>();
+builder.Services.AddHttpContextAccessor();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -159,6 +231,8 @@ app.UseHttpsRedirection();
 app.UseRouting();
 
 app.UseCors(CORS_POLICY);
+
+app.UseAuthentication();
 
 app.UseAuthorization();
 
