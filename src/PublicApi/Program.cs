@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -14,21 +15,69 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// The integration-test project provides this file with in-memory provider settings.
+builder.Configuration.AddConfigurationFile("appsettings.test.json");
+
+var maxioSettings = builder.Configuration.GetSection("Maxio").Get<MaxioBillingSettings>()
+    ?? new MaxioBillingSettings();
+maxioSettings.Validate();
+builder.Services.AddSingleton(maxioSettings);
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.Environment = ServerEnvironment.Us;
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = maxioSettings.ApiKey!,
+        Password = "x"
+    };
+    options.Timeout = TimeSpan.FromSeconds(5);
+    options.Retry = new RetryOptions
+    {
+        MaxRetries = 1
+    };
+    options.Logging = new LoggingOptions
+    {
+        LogRequestBody = false,
+        LogRequestHeaders = false,
+        LogResponseHeaders = false
+    };
+    if (!string.IsNullOrWhiteSpace(maxioSettings.BaseUrl))
+    {
+        options.Server.Production.Us.BaseUrl = maxioSettings.BaseUrl;
+    }
+    else
+    {
+        options.Server.Production.Us.Site = maxioSettings.Subdomain!;
+    }
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddScoped<SubscriptionBillingService>();
+builder.Services.AddHostedService<SubscriptionClaimReconciler>();
+builder.Services.AddHttpContextAccessor();
+
 builder.Services.AddEndpoints();
 
-// Use to force loading of appsettings.json of test project
-builder.Configuration.AddConfigurationFile("appsettings.test.json");
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -68,6 +117,7 @@ builder.Services.AddAuthentication(config =>
         ValidateAudience = false
     };
 });
+builder.Services.AddAuthorization();
 
 const string CORS_POLICY = "CorsPolicy";
 builder.Services.AddCors(options =>
@@ -160,6 +210,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
