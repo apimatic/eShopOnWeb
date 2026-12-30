@@ -29,6 +29,9 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioBillingRegistration.AddMaxioBilling(builder.Services, builder.Configuration);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioBillingService>();
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -160,6 +163,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
