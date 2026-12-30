@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -14,6 +14,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -51,7 +52,25 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+MaxioSettings.Register(builder.Services);
+builder.Services.AddSingleton(services =>
+{
+    var signingKey = services.GetRequiredService<IConfiguration>()["Authentication:JwtSigningKey"];
+    var billingEnabled = services.GetRequiredService<MaxioSettings>().ApiKey is not null;
+    if (billingEnabled && !services.GetRequiredService<IHostEnvironment>().IsDevelopment() &&
+        (string.IsNullOrWhiteSpace(signingKey) || signingKey == AuthorizationConstants.JWT_SECRET_KEY))
+    {
+        throw new InvalidOperationException("Authentication:JwtSigningKey is required for billing outside Development.");
+    }
+
+    var key = Encoding.UTF8.GetBytes(signingKey ?? AuthorizationConstants.JWT_SECRET_KEY);
+    if (key.Length < 32)
+    {
+        throw new InvalidOperationException("Authentication:JwtSigningKey must be at least 32 bytes.");
+    }
+
+    return new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature);
+});
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -60,14 +79,18 @@ builder.Services.AddAuthentication(config =>
 {
     config.RequireHttpsMetadata = false;
     config.SaveToken = true;
-    config.TokenValidationParameters = new TokenValidationParameters
-    {
-        ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
-        ValidateIssuer = false,
-        ValidateAudience = false
-    };
 });
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<SigningCredentials>((config, signingCredentials) =>
+    {
+        config.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = signingCredentials.Key,
+            ValidateIssuer = false,
+            ValidateAudience = false
+        };
+    });
 
 const string CORS_POLICY = "CorsPolicy";
 builder.Services.AddCors(options =>
@@ -123,6 +146,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<SigningCredentials>();
 
 app.Logger.LogInformation("PublicApi App created...");
 
