@@ -22,6 +22,10 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -45,13 +49,25 @@ builder.Services.AddSingleton<IUriComposer>(new UriComposer(catalogSettings));
 builder.Services.AddScoped(typeof(IAppLogger<>), typeof(LoggerAdapter<>));
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>().GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings());
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    var maxio = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>()!;
+    options.BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey, Password = "x" };
+    options.Server.Production.Us.Site = maxio.Subdomain;
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+    options.Timeout = TimeSpan.FromSeconds(5);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+    options.Logging = new LoggingOptions { LoggerFactory = Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, LogRequestBody = false };
+});
+builder.Services.AddScoped<SubscriptionService>();
+
 var configSection = builder.Configuration.GetRequiredSection(BaseUrlConfiguration.CONFIG_NAME);
 builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -60,6 +76,10 @@ builder.Services.AddAuthentication(config =>
 {
     config.RequireHttpsMetadata = false;
     config.SaveToken = true;
+});
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).Configure<IConfiguration>((config, configuration) =>
+{
+    var key = Encoding.UTF8.GetBytes(configuration["Jwt:SigningKey"]!);
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
@@ -123,6 +143,16 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+var maxio = app.Services.GetRequiredService<MaxioSettings>();
+if (string.IsNullOrWhiteSpace(maxio.ApiKey) || string.IsNullOrWhiteSpace(maxio.ProductFamilyHandle) ||
+    (string.IsNullOrWhiteSpace(maxio.Subdomain) && string.IsNullOrWhiteSpace(maxio.BaseUrl)))
+    throw new InvalidOperationException("Maxio configuration is incomplete.");
+if (!string.IsNullOrWhiteSpace(maxio.BaseUrl) && !Uri.TryCreate(maxio.BaseUrl, UriKind.Absolute, out _))
+    throw new InvalidOperationException("Maxio:BaseUrl must be an absolute URL.");
+var jwtSecret = app.Configuration["Jwt:SigningKey"];
+if (string.IsNullOrWhiteSpace(jwtSecret) || Encoding.UTF8.GetByteCount(jwtSecret) < 32)
+    throw new InvalidOperationException("Jwt:SigningKey must contain at least 32 bytes.");
 
 app.Logger.LogInformation("PublicApi App created...");
 
