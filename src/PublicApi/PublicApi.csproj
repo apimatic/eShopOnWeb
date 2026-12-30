@@ -31,9 +31,23 @@
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
   </ItemGroup>
 
+  <!--
+    Maxio Advanced Billing .NET SDK. It is not published to NuGet: it ships as source inside the
+    `maxio` Claude Code plugin. The default path assumes the plugin marketplace is checked out next to
+    this repository; on any other machine / CI agent point it at your copy with
+    `dotnet build -p:MaxioSdkProject=<path>/sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj`
+    (or the MAXIOSDKPROJECT environment variable). The SDK compiles with C# 14, so the .NET 10 SDK is
+    required to build (global.json rolls forward); this project still targets net8.0 and consumes the
+    SDK's netstandard2.0 build.
+  -->
+  <PropertyGroup>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <ProjectReference Include="$(MaxioSdkProject)" />
   </ItemGroup>
 
 
