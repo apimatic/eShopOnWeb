@@ -32,7 +32,20 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (GetStatusCode(exception) is { } statusCode)
+        {
+            context.Response.StatusCode = (int)statusCode;
+            if (exception is BillingUnavailableException { Failure: BillingFailure.RateLimited })
+            {
+                context.Response.Headers.RetryAfter = "60";
+            }
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = exception.Message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -51,4 +64,16 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static HttpStatusCode? GetStatusCode(Exception exception) => exception switch
+    {
+        SubscriptionPlanNotFoundException => HttpStatusCode.NotFound,
+        PaymentMethodRequiredException or BillingRejectedException => HttpStatusCode.UnprocessableEntity,
+        BillingUnavailableException { Failure: BillingFailure.Upstream } => HttpStatusCode.BadGateway,
+        BillingUnavailableException { Failure: BillingFailure.Timeout } => HttpStatusCode.GatewayTimeout,
+        BillingUnavailableException => HttpStatusCode.ServiceUnavailable,
+        // Malformed request bodies, which would otherwise be reported as server errors.
+        BadHttpRequestException badRequest => (HttpStatusCode)badRequest.StatusCode,
+        _ => null
+    };
 }

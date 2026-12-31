@@ -44,6 +44,43 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (Maxio Advanced Billing)
+
+PublicApi offers recurring subscriptions alongside the one-time cart and checkout. Maxio is the system of record; nothing about subscriptions is stored in the application database.
+
+| Endpoint (JWT bearer token required) | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | Plans in the configured product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribe. `201` when created, `200` with `alreadySubscribed: true` when the shopper already has that plan |
+| `GET /api/my-subscriptions` | The signed in shopper's subscriptions, including ended ones |
+
+### Configuration
+
+| Key | Meaning |
+| --- | --- |
+| `Maxio:ApiKey` | API key (secret) |
+| `Maxio:Subdomain` | Site subdomain; the address is `https://{subdomain}.chargify.com` |
+| `Maxio:ProductFamilyHandle` | Product family whose products are offered as plans |
+| `Maxio:BaseUrl` | Optional. Used verbatim as the API address instead of one derived from the subdomain (for example a proxy or a stub). Authentication stays HTTP Basic, so the bearer-token API Gateway is not supported |
+
+Keep these in user-secrets or environment variables (`Maxio__ApiKey`, ...), never in a file in the repository:
+
+```
+dotnet user-secrets set --project src/PublicApi "Maxio:ApiKey" "<api key>"
+dotnet user-secrets set --project src/PublicApi "Maxio:Subdomain" "<site subdomain>"
+dotnet user-secrets set --project src/PublicApi "Maxio:ProductFamilyHandle" "<product family handle>"
+```
+
+Without them the application still starts, and only the subscription endpoints answer `503`.
+
+### Behavior worth knowing
+
+* No payment method is collected, so subscriptions are billed by invoice (`remittance`). Plans that require a payment method are listed with `requiresPaymentMethod: true` and refused with `422`.
+* The Maxio customer's `reference` is the lower-cased eShopOnWeb user name. It survives restarts of the in-memory database, but renaming a user would detach them from their billing history.
+* A shopper can hold one live subscription per plan. Changing plans and canceling are not offered by this API.
+* Duplicate requests are absorbed by a per-user lock, a read before each write, and references that Maxio refuses to accept twice.
+* There are no webhooks: state is read from Maxio on each request.
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
