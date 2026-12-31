@@ -41,6 +41,15 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (GetClientFacingStatusCode(exception) is int statusCode)
+        {
+            context.Response.StatusCode = statusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = exception.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -51,4 +60,13 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static int? GetClientFacingStatusCode(Exception exception) => exception switch
+    {
+        BadHttpRequestException badRequest => badRequest.StatusCode,
+        SubscriptionPlanNotFoundException => StatusCodes.Status404NotFound,
+        BillingRequestRejectedException => StatusCodes.Status422UnprocessableEntity,
+        BillingUnavailableException => StatusCodes.Status503ServiceUnavailable,
+        _ => null
+    };
 }

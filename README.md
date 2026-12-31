@@ -143,6 +143,28 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Subscription billing (Maxio)
+
+The PublicApi project offers recurring subscriptions, with [Maxio Advanced Billing](https://developers.maxio.com/http/advanced-billing-api) as the system of record. All endpoints require a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/subscription-plans` | Lists the products in the configured product family |
+| `POST /api/subscriptions` | Subscribes the caller: `{ "planHandle": "..." }`. Returns 201, or 200 with the existing subscription if the caller already holds that plan |
+| `GET /api/my-subscriptions` | Lists the caller's subscriptions |
+
+Configure it with user secrets (or environment variables such as `Maxio__ApiKey`); never commit the values:
+
+```
+dotnet user-secrets set Maxio:ApiKey "<api key>" --project src/PublicApi
+dotnet user-secrets set Maxio:Subdomain "<site subdomain>" --project src/PublicApi
+dotnet user-secrets set Maxio:ProductFamilyHandle "<product family handle>" --project src/PublicApi
+```
+
+`Maxio:BaseUrl` is optional and replaces the default `https://{subdomain}.chargify.com`, e.g. `https://{subdomain}.ebilling.maxio.com` for sites hosted in the EU.
+
+Subscriptions are created with the `remittance` collection method, so Maxio invoices the customer. Plans that require a payment method are listed but cannot be subscribed to, because the API does not collect one.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
