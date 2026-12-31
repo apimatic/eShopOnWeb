@@ -30,25 +30,25 @@ public class ExceptionMiddleware
 
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
-        context.Response.ContentType = "application/json";
+        var (statusCode, message) = exception switch
+        {
+            DuplicateException => (HttpStatusCode.Conflict, exception.Message),
+            // Unreadable request bodies and the like, which carry their own status code.
+            BadHttpRequestException badRequest => ((HttpStatusCode)badRequest.StatusCode, exception.Message),
+            UnknownSubscriberException => (HttpStatusCode.Unauthorized, exception.Message),
+            SubscriptionPlanNotFoundException => (HttpStatusCode.NotFound, exception.Message),
+            BillingRejectedException => (HttpStatusCode.UnprocessableEntity, exception.Message),
+            BillingUnavailableException => (HttpStatusCode.ServiceUnavailable,
+                "The billing service is currently unavailable. Please try again later."),
+            _ => (HttpStatusCode.InternalServerError, exception.Message)
+        };
 
-        if (exception is DuplicateException duplicationException)
+        context.Response.ContentType = "application/json";
+        context.Response.StatusCode = (int)statusCode;
+        await context.Response.WriteAsync(new ErrorDetails()
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
-        {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
