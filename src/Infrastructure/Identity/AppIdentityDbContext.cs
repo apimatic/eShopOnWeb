@@ -11,6 +11,8 @@ public class AppIdentityDbContext : IdentityDbContext<ApplicationUser>
     {
     }
 
+    public DbSet<SubscriptionEnrollment> SubscriptionEnrollments => Set<SubscriptionEnrollment>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
