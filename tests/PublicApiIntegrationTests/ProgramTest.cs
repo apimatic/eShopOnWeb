@@ -13,7 +13,10 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            return _application.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new System.Uri("https://localhost")
+            });
         }
     }
 

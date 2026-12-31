@@ -19,6 +19,16 @@
     <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.UI" />
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" VersionOverride="10.0.16" />
+    <PackageReference Include="Microsoft.Bcl.TimeProvider" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Http" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Options" VersionOverride="10.0.8" />
+    <PackageReference Include="Microsoft.Extensions.Primitives" VersionOverride="10.0.8" />
+    <PackageReference Include="System.Net.Http.Json" VersionOverride="10.0.8" />
+    <PackageReference Include="System.Text.Json" VersionOverride="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" >
@@ -34,6 +44,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <ProjectReference Include="C:\claude-runs\t1c6lhasaan-maxio-cli260c-cdx-runwareopenaigpt6lunahigh-008\codex-home\plugins\cache\bench-maxio-plugin-arms\maxio-advanced-billing\0.1.0\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj" />
   </ItemGroup>
 
 
