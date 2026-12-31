@@ -102,6 +102,28 @@ To use the sample with a persistent database, you will need to run its Entity Fr
 
 You can also run the samples in Docker (see below).
 
+### Subscription billing (Maxio Advanced Billing)
+
+The PublicApi project lets a signed-in shopper subscribe to recurring plans, with Maxio as the system of record:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | Plans of the configured product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribe. 201 when created, 200 when the shopper already has that subscription |
+| `GET /api/my-subscriptions` | The caller's subscriptions, read from Maxio |
+
+All three need a bearer token from `POST /api/authenticate`.
+
+**Settings.** PublicApi does not start without `Maxio:ApiKey`, `Maxio:ProductFamilyHandle` and `Maxio:Subdomain`. The optional `Maxio:BaseUrl` replaces the address derived from the subdomain. Keep the key out of the repository:
+
+```
+dotnet user-secrets set "Maxio:ApiKey" "<api key>" --project src/PublicApi
+dotnet user-secrets set "Maxio:Subdomain" "<site>" --project src/PublicApi
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<family handle>" --project src/PublicApi
+```
+
+**Building.** The Maxio .NET SDK is not on NuGet; it ships as source in the `maxio-advanced-billing` plugin. `src/Infrastructure/Infrastructure.csproj` finds it through the `MaxioSdkProject` property. If your copy is elsewhere, set an environment variable of that name to the full path of `MaxioAdvancedBilling.csproj`.
+
 ### Configuring the sample to use SQL Server
 
 1. By default, the project uses a real database. If you want an in memory database, you can add in the `appsettings.json` file in the Web folder

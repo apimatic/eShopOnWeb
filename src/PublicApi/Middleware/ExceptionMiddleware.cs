@@ -41,6 +41,22 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is PlanNotOfferedException or BillingException or BadHttpRequestException)
+        {
+            context.Response.StatusCode = exception switch
+            {
+                BadHttpRequestException badRequest => badRequest.StatusCode,
+                BillingException { Failure: BillingFailure.Rejected } => (int)HttpStatusCode.UnprocessableEntity,
+                BillingException { Failure: BillingFailure.Busy or BillingFailure.OutcomeUnknown } => (int)HttpStatusCode.ServiceUnavailable,
+                BillingException => (int)HttpStatusCode.BadGateway,
+                _ => (int)HttpStatusCode.BadRequest
+            };
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = exception.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
