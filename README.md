@@ -151,6 +151,33 @@ You can use the dev container to build and run the app without needing to instal
 
 Learn more about using the dev container in its [readme](/.devcontainer/devcontainerreadme.md).
 
+## Subscription billing (Maxio)
+
+`PublicApi` offers recurring subscriptions alongside the one-time basket/checkout flow, with [Maxio Advanced Billing](https://www.maxio.com/) as the system of record. All endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/subscription-plans` | Plans in the configured product family |
+| `POST /api/subscriptions` with `{"planHandle": "..."}` | Subscribe the caller. `201` when created, `200` when they already have the plan |
+| `GET /api/my-subscriptions` | The caller's subscriptions, including ended ones |
+
+Settings are read from the `Maxio` configuration section. The API key is a secret, so keep it out of `appsettings*.json`. In development, use user-secrets (Bash shown):
+
+```bash
+dotnet user-secrets set "Maxio:ApiKey" "$MAXIO_API_KEY" --project src/PublicApi
+dotnet user-secrets set "Maxio:Subdomain" "$MAXIO_SITE_SUBDOMAIN" --project src/PublicApi
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "$MAXIO_DEFAULT_PRODUCT_FAMILY" --project src/PublicApi
+```
+
+Elsewhere, use environment variables such as `Maxio__ApiKey`. `Maxio:BaseUrl` is optional and replaces the address derived from the subdomain, for example for sites hosted in the EU. Without these settings the rest of the API still works, and the subscription endpoints respond `502`.
+
+How it behaves:
+
+- **One customer per user.** The Maxio customer's `reference` is the lower-cased user name. Nothing is stored locally.
+- **Repeat requests are safe.** Each subscription has a predictable `reference` (`{customerId}:{planHandle}:{n}`). Maxio enforces that references are unique, so simultaneous requests cannot create duplicates, even across app instances.
+- **Shoppers are invoiced.** eShopOnWeb takes no card details, so subscriptions use Maxio's `remittance` collection method. Plans that require a card are refused with `422`.
+- **A user can hold several different plans at once.** Subscribing to a second plan does not replace the first.
+
 ## Running the sample using Docker
 
 You can run the Web sample by running these commands from the root folder (where the .sln file is located):
