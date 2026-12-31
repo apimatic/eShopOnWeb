@@ -32,7 +32,30 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is BadHttpRequestException badRequest)
+        {
+            // An unreadable request is the caller's error (for example malformed JSON).
+            await WriteAsync(context, (HttpStatusCode)badRequest.StatusCode, badRequest.Message);
+        }
+        else if (exception is SubscriptionPlanNotFoundException)
+        {
+            await WriteAsync(context, HttpStatusCode.NotFound, exception.Message);
+        }
+        else if (exception is SubscriptionBillingException billingException)
+        {
+            var status = billingException.Failure switch
+            {
+                BillingFailure.Rejected => HttpStatusCode.UnprocessableEntity,
+                BillingFailure.UnexpectedResponse => HttpStatusCode.BadGateway,
+                _ => HttpStatusCode.ServiceUnavailable
+            };
+            if (billingException.Failure == BillingFailure.Unavailable)
+            {
+                context.Response.Headers.RetryAfter = "5";
+            }
+            await WriteAsync(context, status, billingException.Message);
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -50,5 +73,15 @@ public class ExceptionMiddleware
                 Message = exception.Message
             }.ToString());
         }
+    }
+
+    private static Task WriteAsync(HttpContext context, HttpStatusCode status, string message)
+    {
+        context.Response.StatusCode = (int)status;
+        return context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }

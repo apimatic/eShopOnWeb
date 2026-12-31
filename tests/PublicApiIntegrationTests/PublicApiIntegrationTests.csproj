@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>    
     <Nullable>enable</Nullable>
@@ -27,6 +27,10 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\UnitTests\Infrastructure\Billing\FakeMaxio.cs" Link="SubscriptionEndpoints\FakeMaxio.cs" />
   </ItemGroup>
 
   <ItemGroup>
