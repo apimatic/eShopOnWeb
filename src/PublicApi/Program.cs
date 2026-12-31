@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
@@ -22,6 +22,11 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using System.Net.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -29,6 +34,24 @@ builder.Services.AddEndpoints();
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
+builder.Configuration.AddEnvironmentVariables();
+var maxio = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxio.ApiKey) || string.IsNullOrWhiteSpace(maxio.Subdomain) || string.IsNullOrWhiteSpace(maxio.ProductFamilyHandle))
+    throw new InvalidOperationException("Maxio:ApiKey, Maxio:Subdomain and Maxio:ProductFamilyHandle are required.");
+if (!string.IsNullOrWhiteSpace(maxio.BaseUrl) && (!Uri.TryCreate(maxio.BaseUrl, UriKind.Absolute, out _)))
+    throw new InvalidOperationException("Maxio:BaseUrl must be an absolute URL.");
+builder.Services.AddSingleton(maxio);
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey, Password = "x" };
+    options.Server.Production.Us.Site = maxio.Subdomain;
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+    options.Timeout = TimeSpan.FromSeconds(5);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+    options.Logging = options.Logging with { LogRequestBody = false };
+}).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddScoped<SubscriptionService>();
+
 builder.Logging.AddConsole();
 
 Microsoft.eShopWeb.Infrastructure.Dependencies.ConfigureServices(builder.Configuration, builder.Services);
@@ -51,7 +74,10 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var jwtSigningKey = builder.Configuration["Jwt:SigningKey"] ?? (builder.Environment.IsDevelopment() ? AuthorizationConstants.JWT_SECRET_KEY : "");
+if (string.IsNullOrWhiteSpace(jwtSigningKey) || Encoding.UTF8.GetByteCount(jwtSigningKey) < 32 || (!builder.Environment.IsDevelopment() && jwtSigningKey == AuthorizationConstants.JWT_SECRET_KEY))
+    throw new InvalidOperationException("A private Jwt:SigningKey of at least 32 bytes is required.");
+var key = Encoding.UTF8.GetBytes(jwtSigningKey);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -83,7 +109,6 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
-builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -144,6 +169,7 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "An error occurred seeding the DB.");
+        throw;
     }
 }
 
@@ -160,6 +186,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.

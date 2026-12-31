@@ -12,7 +12,8 @@ public class AccountControllerSignIn : IClassFixture<TestApplication>
     {
         Client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
-            AllowAutoRedirect = false
+            AllowAutoRedirect = false,
+            BaseAddress = new System.Uri("https://localhost")
         });
     }
 
