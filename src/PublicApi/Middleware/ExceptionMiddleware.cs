@@ -41,6 +41,24 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = (int)ToStatusCode(billingException.Kind);
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
+        else if (exception is BadHttpRequestException badRequestException)
+        {
+            context.Response.StatusCode = badRequestException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "The request is malformed."
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -51,4 +69,16 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    // Failures of our own account or configuration at the provider are 5xx: the caller cannot correct them.
+    private static HttpStatusCode ToStatusCode(BillingErrorKind kind) => kind switch
+    {
+        BillingErrorKind.InvalidRequest => HttpStatusCode.BadRequest,
+        BillingErrorKind.PlanNotFound => HttpStatusCode.NotFound,
+        BillingErrorKind.PaymentMethodRequired => HttpStatusCode.UnprocessableEntity,
+        BillingErrorKind.Rejected => HttpStatusCode.UnprocessableEntity,
+        BillingErrorKind.Unavailable => HttpStatusCode.ServiceUnavailable,
+        BillingErrorKind.OutcomeUnknown => HttpStatusCode.ServiceUnavailable,
+        _ => HttpStatusCode.BadGateway
+    };
 }
