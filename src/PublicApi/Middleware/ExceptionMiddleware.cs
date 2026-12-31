@@ -1,9 +1,9 @@
 ﻿using System;
-using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -32,23 +32,22 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        var (statusCode, message) = exception switch
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
+            DuplicateException => (StatusCodes.Status409Conflict, exception.Message),
+            SubscriptionPlanNotFoundException => (StatusCodes.Status404NotFound, exception.Message),
+            BillingRejectedException => (StatusCodes.Status422UnprocessableEntity, exception.Message),
+            BillingUnavailableException => (StatusCodes.Status503ServiceUnavailable, exception.Message),
+            OptionsValidationException => (StatusCodes.Status503ServiceUnavailable, "This feature is not configured."),
+            BadHttpRequestException badRequest => (badRequest.StatusCode, badRequest.Message),
+            _ => (StatusCodes.Status500InternalServerError, exception.Message)
+        };
+
+        context.Response.StatusCode = statusCode;
+        await context.Response.WriteAsync(new ErrorDetails()
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+            StatusCode = statusCode,
+            Message = message
+        }.ToString());
     }
 }
