@@ -41,6 +41,15 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = (int)StatusCodeFor(billingException.Failure);
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -51,4 +60,15 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static HttpStatusCode StatusCodeFor(BillingFailure failure) => failure switch
+    {
+        BillingFailure.UnknownPlan => HttpStatusCode.BadRequest,
+        BillingFailure.UnknownShopper => HttpStatusCode.Unauthorized,
+        BillingFailure.Rejected => HttpStatusCode.UnprocessableEntity,
+        BillingFailure.InProgress => HttpStatusCode.Conflict,
+        BillingFailure.OutcomeUnknown => HttpStatusCode.ServiceUnavailable,
+        BillingFailure.TimedOut => HttpStatusCode.GatewayTimeout,
+        _ => HttpStatusCode.BadGateway
+    };
 }
