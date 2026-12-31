@@ -13,6 +13,14 @@ public class TestApiApplication : WebApplicationFactory<AuthenticateEndpoint>
 {
     private readonly string _environment = "Testing";
 
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        // The host requires these to start; the tests here never call Maxio.
+        builder.UseSetting("Maxio:ApiKey", "placeholder-not-a-real-key");
+        builder.UseSetting("Maxio:ProductFamilyHandle", "placeholder-family");
+        builder.UseSetting("Maxio:BaseUrl", "http://maxio.invalid");
+    }
+
     protected override IHost CreateHost(IHostBuilder builder)
     {
         builder.UseEnvironment(_environment);

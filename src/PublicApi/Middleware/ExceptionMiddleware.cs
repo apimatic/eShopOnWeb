@@ -41,6 +41,20 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is UnknownPlanException or BadHttpRequestException)
+        {
+            await WriteErrorAsync(context, HttpStatusCode.BadRequest, exception.Message);
+        }
+        else if (exception is BillingException billingException)
+        {
+            var status = billingException.Failure switch
+            {
+                BillingFailure.Rejected => HttpStatusCode.UnprocessableEntity,
+                BillingFailure.OutcomeUnknown => HttpStatusCode.ServiceUnavailable,
+                _ => HttpStatusCode.BadGateway
+            };
+            await WriteErrorAsync(context, status, billingException.Message);
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -50,5 +64,15 @@ public class ExceptionMiddleware
                 Message = exception.Message
             }.ToString());
         }
+    }
+
+    private static Task WriteErrorAsync(HttpContext context, HttpStatusCode status, string message)
+    {
+        context.Response.StatusCode = (int)status;
+        return context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
