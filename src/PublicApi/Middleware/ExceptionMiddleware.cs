@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
@@ -41,6 +42,22 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = (int)StatusCodeFor(billingException.Kind);
+            if (billingException.RetryAfter is { } retryAfter)
+            {
+                context.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+            }
+
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Errors.Count == 0
+                    ? billingException.Message
+                    : $"{billingException.Message} {string.Join(" ", billingException.Errors)}"
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -51,4 +68,12 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static HttpStatusCode StatusCodeFor(BillingErrorKind kind) => kind switch
+    {
+        BillingErrorKind.PlanNotFound => HttpStatusCode.NotFound,
+        BillingErrorKind.Rejected or BillingErrorKind.PaymentMethodRequired => HttpStatusCode.UnprocessableEntity,
+        BillingErrorKind.DuplicateSubmission or BillingErrorKind.InProgress => HttpStatusCode.Conflict,
+        _ => HttpStatusCode.ServiceUnavailable
+    };
 }

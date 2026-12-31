@@ -44,6 +44,33 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (Maxio Advanced Billing)
+
+`PublicApi` can sell recurring plans alongside the one-time cart and checkout. Maxio is the system of record: nothing about subscriptions is stored in the eShopOnWeb databases.
+
+| Endpoint (bearer token required) | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | Plans in the configured product family |
+| `POST /api/subscriptions` with `{"planHandle":"..."}` | Subscribe. `201` when created, `200` if you already have the plan |
+| `GET /api/my-subscriptions` | Your subscriptions: plan, price, state and next billing date |
+
+Configure it with user secrets (or `Maxio__*` environment variables). Never commit the values.
+
+```
+cd src/PublicApi
+dotnet user-secrets set "Maxio:ApiKey" "<api key>"
+dotnet user-secrets set "Maxio:Subdomain" "<site subdomain>"
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<product family handle>"
+```
+
+`Maxio:BaseUrl` is optional and, when set, replaces `https://<subdomain>.chargify.com`. Without these settings the rest of the API works normally and the subscription endpoints return `503`.
+
+Behaviour to know about:
+
+- A shopper's Maxio customer `reference` is their lower-cased user name.
+- Repeating a subscribe request never creates a second subscription to the same plan. Different plans are separate subscriptions; changing plan is not supported.
+- No card is collected, so subscriptions are invoiced. Plans that require a payment method are refused with `422`.
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
