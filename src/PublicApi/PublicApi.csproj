@@ -6,6 +6,9 @@
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..</DockerfileContext>
     <Nullable>enable</Nullable>
+    <MaxioPluginHome Condition="'$(CODEX_HOME)' != ''">$(CODEX_HOME)</MaxioPluginHome>
+    <MaxioPluginHome Condition="'$(MaxioPluginHome)' == ''">$(MSBuildThisFileDirectory)..\..\..\codex-home</MaxioPluginHome>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MaxioPluginHome)\plugins\cache\bench-maxio-plugin-arms\maxio-advanced-billing\0.1.0\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,6 +37,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+    <ProjectReference Include="$(MaxioSdkProject)" />
   </ItemGroup>
 
 
