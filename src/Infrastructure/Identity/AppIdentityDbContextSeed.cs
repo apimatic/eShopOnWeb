@@ -18,10 +18,15 @@ public class AppIdentityDbContextSeed
         await roleManager.CreateAsync(new IdentityRole(BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS));
 
         var defaultUser = new ApplicationUser { UserName = "demouser@microsoft.com", Email = "demouser@microsoft.com" };
+        // Preserve the sample accounts' external billing references across in-memory restarts.
+        if (identityDbContext.Database.IsInMemory())
+            defaultUser.Id = "a2649513-c42e-4259-958b-e9635ccacbc3";
         await userManager.CreateAsync(defaultUser, AuthorizationConstants.DEFAULT_PASSWORD);
 
         string adminUserName = "admin@microsoft.com";
         var adminUser = new ApplicationUser { UserName = adminUserName, Email = adminUserName };
+        if (identityDbContext.Database.IsInMemory())
+            adminUser.Id = "42c04a68-3577-415a-9d46-031922587043";
         await userManager.CreateAsync(adminUser, AuthorizationConstants.DEFAULT_PASSWORD);
         adminUser = await userManager.FindByNameAsync(adminUserName);
         if (adminUser != null)
