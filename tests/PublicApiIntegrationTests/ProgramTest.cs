@@ -20,7 +20,10 @@ public class ProgramTest
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
     {
-        _application = new WebApplicationFactory<Program>();
+        _application = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseSetting("Maxio:ApiKey", "unused-test-key")
+                .UseSetting("Maxio:BaseUrl", "https://billing.invalid")
+                .UseSetting("Maxio:ProductFamilyHandle", "test-family"));
 
     }
 }
