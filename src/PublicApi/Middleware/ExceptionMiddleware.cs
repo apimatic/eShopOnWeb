@@ -41,6 +41,15 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (GetClientFacingStatusCode(exception) is { } statusCode)
+        {
+            context.Response.StatusCode = statusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = exception.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -51,4 +60,15 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static int? GetClientFacingStatusCode(Exception exception) => exception switch
+    {
+        // An invalid request; also raised by the framework in Development for a missing or malformed body.
+        BadHttpRequestException badRequest => badRequest.StatusCode,
+        SubscriberNotFoundException => (int)HttpStatusCode.Unauthorized,
+        SubscriptionPlanNotFoundException => (int)HttpStatusCode.NotFound,
+        BillingRejectedException => (int)HttpStatusCode.UnprocessableEntity,
+        BillingUnavailableException => (int)HttpStatusCode.ServiceUnavailable,
+        _ => null
+    };
 }
