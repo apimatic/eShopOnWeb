@@ -17,16 +17,34 @@ public class AppIdentityDbContextSeed
 
         await roleManager.CreateAsync(new IdentityRole(BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS));
 
-        var defaultUser = new ApplicationUser { UserName = "demouser@microsoft.com", Email = "demouser@microsoft.com" };
-        await userManager.CreateAsync(defaultUser, AuthorizationConstants.DEFAULT_PASSWORD);
+        var inMemory = identityDbContext.Database.IsInMemory();
+        await EnsureUserAsync(userManager, "demouser@microsoft.com",
+            inMemory ? "a53fdfe6-720c-455b-9402-90fc4d0824c7" : null);
 
-        string adminUserName = "admin@microsoft.com";
-        var adminUser = new ApplicationUser { UserName = adminUserName, Email = adminUserName };
-        await userManager.CreateAsync(adminUser, AuthorizationConstants.DEFAULT_PASSWORD);
-        adminUser = await userManager.FindByNameAsync(adminUserName);
+        var adminUser = await EnsureUserAsync(userManager, "admin@microsoft.com",
+            inMemory ? "7a389145-27a0-41d8-987b-44eff9648a6d" : null);
         if (adminUser != null)
         {
             await userManager.AddToRoleAsync(adminUser, BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS);
         }
+    }
+
+    private static async Task<ApplicationUser?> EnsureUserAsync(UserManager<ApplicationUser> users, string email, string? demoId)
+    {
+        var existing = await users.FindByNameAsync(email);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var user = new ApplicationUser { UserName = email, Email = email };
+        if (demoId is not null)
+        {
+            // Keep the sandbox account's billing reference stable across in-memory restarts.
+            user.Id = demoId;
+        }
+
+        var result = await users.CreateAsync(user, AuthorizationConstants.DEFAULT_PASSWORD);
+        return result.Succeeded ? user : await users.FindByNameAsync(email);
     }
 }
