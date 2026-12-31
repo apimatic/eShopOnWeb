@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Net.Http;
 
 namespace PublicApiIntegrationTests;
@@ -13,9 +14,13 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            return CreateHttpsClient(_application);
         }
     }
+
+    // An HTTP-to-HTTPS redirect drops bearer headers when a machine sets ASPNETCORE_URLS.
+    public static HttpClient CreateHttpsClient(WebApplicationFactory<Program> application) =>
+        application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
 
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
