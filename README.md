@@ -143,6 +143,31 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Subscription billing
+
+The PublicApi project offers recurring subscriptions next to the one-time checkout, with [Maxio Advanced Billing](https://www.maxio.com/) as the system of record. All endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/subscription-plans` | The plans in the configured product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribes the caller. Returns 201 for a new subscription, or 200 with the existing one if the caller already has that plan |
+| `GET /api/my-subscriptions` | The caller's subscriptions, including ended ones |
+
+Settings are read from the `Maxio` configuration section. Keep the API key out of `appsettings*.json`: use user secrets in development (run the commands below in the PublicApi folder), or environment variables such as `Maxio__ApiKey` elsewhere.
+
+```
+dotnet user-secrets set "Maxio:ApiKey" "<api key>"
+dotnet user-secrets set "Maxio:Subdomain" "<site subdomain>"
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<product family handle>"
+```
+
+`Maxio:BaseUrl` is optional and replaces the default API address, `https://<subdomain>.chargify.com`. Set it for sites hosted in the EU (`https://<subdomain>.ebilling.maxio.com`) or to use a test double.
+
+Things to know:
+
+- Nothing is stored in the eShopOnWeb databases. Maxio customers carry the reference `eshoponweb:<user name>`, and subscriptions `eshoponweb:<user name>:<plan handle>:<number>`. Maxio keeps references unique, so repeated or simultaneous requests cannot create duplicates, even across several instances. Changing a user's name therefore requires changing the references in Maxio too.
+- No payment method is captured. Subscriptions use the `remittance` collection method, so Maxio invoices the customer rather than charging a card. Plans that require a payment method are listed with `requiresPaymentMethod: true` but cannot be subscribed to.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
