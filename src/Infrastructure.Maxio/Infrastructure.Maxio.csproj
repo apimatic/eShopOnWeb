@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Microsoft.eShopWeb.Infrastructure.Maxio</RootNamespace>
+    <Nullable>enable</Nullable>
+    <!--
+      The Maxio SDK is not on NuGet: it ships as source inside the maxio-advanced-billing plugin and must be
+      referenced where it sits. If the plugin is installed elsewhere, set MaxioSdkProject (as an environment
+      variable or with -p:MaxioSdkProject=...) to the full path of its MaxioAdvancedBilling.csproj.
+    -->
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio-advanced-billing\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+    <ProjectReference Include="$(MaxioSdkProject)" />
+  </ItemGroup>
+
+  <Target Name="CheckMaxioSdkProject" BeforeTargets="ResolveProjectReferences;AssignProjectConfiguration" Condition="!Exists('$(MaxioSdkProject)')">
+    <Error Text="The Maxio Advanced Billing SDK project was not found at '$(MaxioSdkProject)'. Install the maxio-advanced-billing plugin and set MaxioSdkProject to its sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj." />
+  </Target>
+
+</Project>
