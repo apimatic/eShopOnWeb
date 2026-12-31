@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
@@ -32,23 +33,25 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        context.Response.StatusCode = (int)(exception switch
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
+            BadHttpRequestException badRequest => (HttpStatusCode)badRequest.StatusCode,
+            DuplicateException => HttpStatusCode.Conflict,
+            SubscriptionPlanNotFoundException => HttpStatusCode.NotFound,
+            PaymentMethodRequiredException or BillingRejectedException => HttpStatusCode.UnprocessableEntity,
+            BillingUnavailableException => HttpStatusCode.ServiceUnavailable,
+            _ => HttpStatusCode.InternalServerError
+        });
+
+        if (exception is BillingUnavailableException { RetryAfter: { } retryAfter })
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
+            context.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
         }
+
+        await context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = exception.Message
+        }.ToString());
     }
 }

@@ -44,6 +44,39 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (Maxio Advanced Billing)
+
+`PublicApi` can sell recurring plans alongside the one-time catalog checkout. Maxio is the system of record: eShop stores no subscription data, so nothing is lost when the in-memory database restarts.
+
+| Endpoint (JWT bearer token required) | Purpose |
+|---|---|
+| `GET /api/subscription-plans` | Plans in the configured product family |
+| `POST /api/subscriptions` with `{"planHandle":"..."}` | Subscribe the signed-in user. `201` when created, `200` if they already hold the plan |
+| `GET /api/my-subscriptions` | The signed-in user's subscriptions, including ended ones |
+
+Settings are read from the `Maxio` configuration section. Keep them in user-secrets (or another secret store), not in `appsettings.json`.
+
+| Key | Meaning |
+|---|---|
+| `Maxio:ApiKey` | API key of the Maxio site |
+| `Maxio:Subdomain` | Site subdomain; the API address becomes `https://{subdomain}.chargify.com` |
+| `Maxio:ProductFamilyHandle` | Product family whose products are offered as plans |
+| `Maxio:BaseUrl` | Optional. Used as the API address instead of the subdomain (required for EU-hosted sites: `https://{subdomain}.ebilling.maxio.com`) |
+
+```
+cd src/PublicApi
+dotnet user-secrets set "Maxio:ApiKey" "<api key>"
+dotnet user-secrets set "Maxio:Subdomain" "<subdomain>"
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<product family handle>"
+```
+
+Things to know:
+
+* No card is collected. Subscriptions are billed by invoice, and plans that require a payment method are listed but cannot be subscribed to.
+* An eShop user maps to the Maxio customer with reference `eshop:{username}`. Maxio accepts each customer and subscription reference only once, which is what prevents duplicates across retries and across app instances.
+* A user can hold several different plans, but only one live subscription to each. Cancelling and changing plans are not exposed here; use the Maxio UI.
+* Billing outages or missing settings return `503` from these endpoints only; the rest of the API is unaffected.
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
