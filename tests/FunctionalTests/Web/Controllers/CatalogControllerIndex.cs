@@ -9,7 +9,10 @@ public class CatalogControllerIndex : IClassFixture<TestApplication>
 {
     public CatalogControllerIndex(TestApplication factory)
     {
-        Client = factory.CreateClient();
+        Client = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new("https://localhost")
+        });
     }
 
     public HttpClient Client { get; }

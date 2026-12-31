@@ -13,9 +13,8 @@ public class DeleteCatalogItemEndpointTest
     [TestMethod]
     public async Task ReturnsSuccessGivenValidIdAndAdminUserToken()
     {
-        var adminToken = ApiTokenHelper.GetAdminUserToken();
         var client = ProgramTest.NewClient;
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        await ApiTokenHelper.AuthenticateAdminAsync(client);
         var response = await client.DeleteAsync("api/catalog-items/12");
         response.EnsureSuccessStatusCode();
         var stringResponse = await response.Content.ReadAsStringAsync();
@@ -27,9 +26,8 @@ public class DeleteCatalogItemEndpointTest
     [TestMethod]
     public async Task ReturnsNotFoundGivenInvalidIdAndAdminUserToken()
     {
-        var adminToken = ApiTokenHelper.GetAdminUserToken();
         var client = ProgramTest.NewClient;
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+        await ApiTokenHelper.AuthenticateAdminAsync(client);
         var response = await client.DeleteAsync("api/catalog-items/0");
 
         Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
