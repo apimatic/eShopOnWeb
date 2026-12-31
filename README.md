@@ -143,6 +143,42 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Subscription billing (Maxio Advanced Billing)
+
+PublicApi offers recurring subscriptions alongside the one-time cart and checkout flow. Maxio is the system of record; nothing about a subscription is stored in the eShopOnWeb databases.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | Plans in the configured product family |
+| `POST /api/subscriptions` | Subscribe the caller. Body: `{"planHandle": "<handle>"}`. `201` when created, `200` with `alreadySubscribed: true` when the caller already holds the plan |
+| `GET /api/my-subscriptions` | The caller's subscriptions, newest first |
+
+All three need a bearer token from `POST /api/authenticate`. The subscriber is always taken from the token.
+
+### Configuration
+
+| Key | Value |
+| --- | --- |
+| `Maxio:ApiKey` | API key of the Maxio site |
+| `Maxio:Subdomain` | Site subdomain; requests go to `https://{subdomain}.chargify.com` |
+| `Maxio:ProductFamilyHandle` | Product family whose products are offered as plans |
+| `Maxio:BaseUrl` | Optional. Used verbatim as the API base address instead of the one derived from the subdomain (EU sites: `https://{subdomain}.ebilling.maxio.com`) |
+
+Keep the values out of source control. For local development use user-secrets (bash syntax shown):
+
+```bash
+dotnet user-secrets --project src/PublicApi set "Maxio:ApiKey" "$MAXIO_API_KEY"
+dotnet user-secrets --project src/PublicApi set "Maxio:Subdomain" "$MAXIO_SITE_SUBDOMAIN"
+dotnet user-secrets --project src/PublicApi set "Maxio:ProductFamilyHandle" "$MAXIO_DEFAULT_PRODUCT_FAMILY"
+```
+
+### Behaviour worth knowing
+
+* **No card is collected.** Subscriptions are invoice-billed (`remittance`, or `invoice` on legacy Statements sites). Plans that require a payment method are refused with `422`.
+* **Repeat requests are safe.** The Maxio customer reference is `eshoponweb:{username}`, and each subscription gets a reference derived from customer, plan and sequence number. Maxio enforces both as unique, so double-clicks and multiple application instances cannot create duplicates. A canceled or expired plan can be subscribed to again.
+* **Errors:** `404` unknown plan, `422` refused by billing, `503` billing unreachable or not configured. A missing configuration does not stop the rest of the API from running.
+* **Not covered:** plan changes, cancellation, webhooks, metered usage and a storefront UI.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.

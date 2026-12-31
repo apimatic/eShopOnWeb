@@ -41,6 +41,17 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is SubscriptionPlanNotFoundException)
+        {
+            await WriteErrorAsync(context, HttpStatusCode.NotFound, exception.Message);
+        }
+        else if (exception is BillingException billingException)
+        {
+            var statusCode = billingException.Failure == BillingFailure.Rejected
+                ? HttpStatusCode.UnprocessableEntity
+                : HttpStatusCode.ServiceUnavailable;
+            await WriteErrorAsync(context, statusCode, billingException.Message);
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -50,5 +61,15 @@ public class ExceptionMiddleware
                 Message = exception.Message
             }.ToString());
         }
+    }
+
+    private static async Task WriteErrorAsync(HttpContext context, HttpStatusCode statusCode, string message)
+    {
+        context.Response.StatusCode = (int)statusCode;
+        await context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
