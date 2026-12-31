@@ -18,4 +18,18 @@
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
 	</ItemGroup>
+	<!--
+		The Maxio Advanced Billing SDK is not on NuGet: it ships as source inside the maxio-advanced-billing plugin and must be
+		referenced where the plugin is installed. Override the location with -p:MaxioSdkProject=<path> or an environment
+		variable of the same name.
+	-->
+	<PropertyGroup>
+		<MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio-advanced-billing\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="$(MaxioSdkProject)" />
+	</ItemGroup>
+	<Target Name="CheckMaxioSdkProject" BeforeTargets="CollectPackageReferences;ResolveProjectReferences">
+		<Error Condition="!Exists('$(MaxioSdkProject)')" Text="Maxio Advanced Billing SDK project not found at '$(MaxioSdkProject)'. Install the maxio-advanced-billing plugin and set MaxioSdkProject to its sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj." />
+	</Target>
 </Project>
