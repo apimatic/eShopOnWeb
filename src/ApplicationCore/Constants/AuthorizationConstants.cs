@@ -7,6 +7,7 @@ public class AuthorizationConstants
     // TODO: Don't use this in production
     public const string DEFAULT_PASSWORD = "Pass@word1";
 
-    // TODO: Change this to an environment variable
-    public const string JWT_SECRET_KEY = "SecretKeyOfDoomThatMustBeAMinimumNumberOfBytes";
+    // Both the storefront and PublicApi issue tokens. Keep the sample key for local demos only.
+    public static readonly string JWT_SECRET_KEY = System.Environment.GetEnvironmentVariable("ESHOP_JWT_SIGNING_KEY")
+        ?? "SecretKeyOfDoomThatMustBeAMinimumNumberOfBytes";
 }
