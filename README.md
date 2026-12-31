@@ -92,6 +92,33 @@ According to the prompt, enter an `env name`, and select `subscription` and `loc
 
 You can also run the sample directly locally (See below).
 
+## Subscription billing (Maxio Advanced Billing)
+
+PublicApi offers recurring plans alongside the one-time cart and checkout. Maxio is the system of record; nothing about subscriptions is stored in the eShopOnWeb databases.
+
+| Endpoint (bearer token required) | Purpose |
+|---|---|
+| `GET /api/subscription-plans` | Plans in the configured Maxio product family |
+| `POST /api/subscriptions` with `{"planHandle":"..."}` | Subscribe the signed in user. `201` when created, `200` when already subscribed |
+| `GET /api/my-subscriptions` | The signed in user's subscriptions, newest first |
+
+Settings are read from the `Maxio:` section. Keep them out of the repository, for example in user secrets:
+
+```
+cd src/PublicApi
+dotnet user-secrets set "Maxio:ApiKey" "<api key>"
+dotnet user-secrets set "Maxio:Subdomain" "<site subdomain>"
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<product family handle>"
+```
+
+Outside development, use environment variables such as `Maxio__ApiKey` or a secret store. `Maxio:BaseUrl` is optional; when set it is used as the API address instead of `https://{subdomain}.chargify.com` (use it for a site that is not served from `chargify.com`). The API gateway's bearer token sign-in is not supported.
+
+Things to know:
+
+* No card details are captured, so subscriptions use Maxio's `remittance` (invoice) collection. Maxio raises an invoice that is paid outside this application. Plans marked as requiring a payment method are refused.
+* The Maxio customer reference is `eshoponweb:{user name}`.
+* A user can hold one live subscription per plan. Changing plans and canceling are done in Maxio for now.
+
 ## Running the sample locally
 Most of the site's functionality works with just the web application running. However, the site's Admin page relies on Blazor WebAssembly running in the browser, and it must communicate with the server using the site's PublicApi web application. You'll need to also run this project. You can configure Visual Studio to start multiple projects, or just go to the PublicApi folder in a terminal window and run `dotnet run` from there. After that from the Web folder you should run `dotnet run --launch-profile Web`. Now you should be able to browse to `https://localhost:5001/`. The admin part in Blazor is accessible to `https://localhost:5001/admin`  
 
