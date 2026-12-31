@@ -22,8 +22,29 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using Microsoft.eShopWeb.PublicApi.Subscriptions;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var maxio = builder.Configuration.GetSection("Maxio").Get<MaxioSettings>() ?? new MaxioSettings();
+if (string.IsNullOrWhiteSpace(maxio.ApiKey)) throw new InvalidOperationException("Maxio:ApiKey is required.");
+if (string.IsNullOrWhiteSpace(maxio.ProductFamilyHandle)) throw new InvalidOperationException("Maxio:ProductFamilyHandle is required.");
+if (string.IsNullOrWhiteSpace(maxio.BaseUrl) && string.IsNullOrWhiteSpace(maxio.Subdomain)) throw new InvalidOperationException("Maxio:Subdomain is required when Maxio:BaseUrl is absent.");
+if (!string.IsNullOrWhiteSpace(maxio.BaseUrl) && (!Uri.TryCreate(maxio.BaseUrl, UriKind.Absolute, out var maxioUri) || (maxioUri.Scheme != Uri.UriSchemeHttps && maxioUri.Scheme != Uri.UriSchemeHttp))) throw new InvalidOperationException("Maxio:BaseUrl must be an absolute HTTP(S) URL.");
+builder.Services.AddSingleton(maxio);
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    options.BasicAuth = new BasicAuthCredentials { Username = maxio.ApiKey, Password = "x" };
+    options.Server.Production.Us.Site = maxio.Subdomain;
+    if (!string.IsNullOrWhiteSpace(maxio.BaseUrl)) options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+    options.Timeout = TimeSpan.FromSeconds(5);
+    options.Retry = new RetryOptions { MaxRetries = 1 };
+}).ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddScoped<SubscriptionService>();
+builder.Services.AddHostedService<BillingReconciler>();
 
 builder.Services.AddEndpoints();
 
@@ -55,6 +76,8 @@ var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(config =>
 {
@@ -160,6 +183,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.

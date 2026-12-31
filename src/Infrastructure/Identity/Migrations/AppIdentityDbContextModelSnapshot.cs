@@ -19,6 +19,16 @@ namespace Microsoft.eShopWeb.Infrastructure.Identity.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 128)
                 .HasAnnotation("ProductVersion", "5.0.0");
 
+            modelBuilder.Entity("Microsoft.eShopWeb.Infrastructure.Identity.BillingWriteClaim", b =>
+                {
+                    b.Property<string>("Key").HasMaxLength(128).HasColumnType("nvarchar(128)");
+                    b.Property<bool>("Completed").HasColumnType("bit");
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(32).HasColumnType("nvarchar(32)");
+                    b.Property<string>("Reference").IsRequired().HasMaxLength(128).HasColumnType("nvarchar(128)");
+                    b.HasKey("Key");
+                    b.ToTable("BillingWriteClaims");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
                     b.Property<string>("Id")
