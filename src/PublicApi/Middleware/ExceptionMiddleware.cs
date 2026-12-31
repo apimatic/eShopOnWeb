@@ -4,16 +4,19 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly ILogger<ExceptionMiddleware> _logger;
 
-    public ExceptionMiddleware(RequestDelegate next)
+    public ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
     {
         _next = next;
+        _logger = logger;
     }
 
     public async Task InvokeAsync(HttpContext httpContext)
@@ -32,7 +35,18 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = (int)ToStatusCode(billingException.Failure);
+            _logger.LogWarning("Billing request {TraceIdentifier} failed: {Failure} ({StatusCode}).",
+                context.TraceIdentifier, billingException.Failure, context.Response.StatusCode);
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -51,4 +65,15 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static HttpStatusCode ToStatusCode(BillingFailure failure) => failure switch
+    {
+        BillingFailure.UnknownPlan => HttpStatusCode.NotFound,
+        BillingFailure.Rejected => HttpStatusCode.UnprocessableEntity,
+        BillingFailure.InProgress => HttpStatusCode.Conflict,
+        // Accepted, not failed: the write may have happened.
+        BillingFailure.OutcomeUnknown => HttpStatusCode.Accepted,
+        BillingFailure.Busy => HttpStatusCode.ServiceUnavailable,
+        _ => HttpStatusCode.BadGateway
+    };
 }
