@@ -28,6 +28,16 @@ public class ExceptionMiddleware
         }
     }
 
+    private static HttpStatusCode StatusCodeFor(SubscriptionBillingError error) => error switch
+    {
+        SubscriptionBillingError.InvalidRequest => HttpStatusCode.BadRequest,
+        SubscriptionBillingError.UnknownShopper => HttpStatusCode.Unauthorized,
+        SubscriptionBillingError.Rejected => HttpStatusCode.UnprocessableEntity,
+        SubscriptionBillingError.TryAgainLater => HttpStatusCode.ServiceUnavailable,
+        SubscriptionBillingError.ProviderTimeout => HttpStatusCode.GatewayTimeout,
+        _ => HttpStatusCode.BadGateway
+    };
+
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         context.Response.ContentType = "application/json";
@@ -39,6 +49,24 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is SubscriptionBillingException billingException)
+        {
+            context.Response.StatusCode = (int)StatusCodeFor(billingException.Error);
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
+        else if (exception is BadHttpRequestException badRequestException)
+        {
+            context.Response.StatusCode = badRequestException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = badRequestException.Message
             }.ToString());
         }
         else
