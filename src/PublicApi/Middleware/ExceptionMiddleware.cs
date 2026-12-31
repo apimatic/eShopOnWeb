@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints.Maxio;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -30,6 +31,12 @@ public class ExceptionMiddleware
 
     private async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
+        if (exception is MaxioException maxioException)
+        {
+            await Results.Problem(statusCode: maxioException.PublicStatus, title: maxioException.Message).ExecuteAsync(context);
+            return;
+        }
+
         context.Response.ContentType = "application/json";
 
         if (exception is DuplicateException duplicationException)
