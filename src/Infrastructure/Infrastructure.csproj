@@ -5,6 +5,13 @@
 		<Nullable>enable</Nullable>
 	</PropertyGroup>
 
+	<!-- The Maxio SDK is not on NuGet: it is built from the source that ships with the maxio-advanced-billing
+	     plugin. If your copy is elsewhere, set the MaxioSdkProject environment variable (or -p:MaxioSdkProject=...)
+	     to the full path of its MaxioAdvancedBilling.csproj. -->
+	<PropertyGroup Condition="'$(MaxioSdkProject)' == ''">
+		<MaxioSdkProject>$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio-advanced-billing\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+	</PropertyGroup>
+
 	<ItemGroup>
 		<PackageReference Include="Ardalis.Specification.EntityFrameworkCore" />
 		<PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
@@ -14,6 +21,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\ApplicationCore\ApplicationCore.csproj" />
+		<ProjectReference Include="$(MaxioSdkProject)" />
 	</ItemGroup>
 	<ItemGroup>
 		<Folder Include="Data\Migrations\" />
