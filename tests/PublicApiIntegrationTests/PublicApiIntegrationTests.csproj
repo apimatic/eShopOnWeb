@@ -30,6 +30,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One in-memory billing system, shared with the unit tests -->
+    <Compile Include="..\UnitTests\ApplicationCore\Services\SubscriptionServiceTests\FakeBillingGateway.cs" Link="SubscriptionEndpoints\FakeBillingGateway.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\PublicApi\PublicApi.csproj" />
     <ProjectReference Include="..\..\src\Web\Web.csproj" />
   </ItemGroup>
