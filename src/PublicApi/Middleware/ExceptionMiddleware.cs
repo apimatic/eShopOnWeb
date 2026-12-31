@@ -41,6 +41,30 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = (int)(billingException switch
+            {
+                SubscriptionPlanNotFoundException => HttpStatusCode.NotFound,
+                PaymentMethodRequiredException or BillingRequestRejectedException => HttpStatusCode.UnprocessableEntity,
+                _ => HttpStatusCode.ServiceUnavailable
+            });
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
+        else if (exception is BadHttpRequestException badRequestException)
+        {
+            // Thrown for malformed requests in development; otherwise ASP.NET Core responds to those itself.
+            context.Response.StatusCode = badRequestException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = badRequestException.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
