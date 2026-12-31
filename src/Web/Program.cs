@@ -1,4 +1,5 @@
 ﻿using System.Net.Mime;
+using System.Text;
 using Ardalis.ListStartupServices;
 using Azure.Identity;
 using BlazorAdmin;
@@ -18,6 +19,7 @@ using Microsoft.eShopWeb.Web;
 using Microsoft.eShopWeb.Web.Configuration;
 using Microsoft.eShopWeb.Web.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddConsole();
@@ -59,6 +61,12 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
 
 builder.Services.AddScoped<ITokenClaimsService, IdentityTokenClaimService>();
 builder.Configuration.AddEnvironmentVariables();
+if (builder.Configuration["Jwt:SigningKey"] is { } jwtSigningKey)
+{
+    builder.Services.AddSingleton(new SigningCredentials(
+        new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
+        SecurityAlgorithms.HmacSha256Signature));
+}
 builder.Services.AddCoreServices(builder.Configuration);
 builder.Services.AddWebServices(builder.Configuration);
 

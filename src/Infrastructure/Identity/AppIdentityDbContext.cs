@@ -11,6 +11,8 @@ public class AppIdentityDbContext : IdentityDbContext<ApplicationUser>
     {
     }
 
+    public DbSet<MaxioBillingWrite> MaxioBillingWrites => Set<MaxioBillingWrite>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

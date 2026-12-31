@@ -143,6 +143,48 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+### Subscription billing in PublicApi
+
+PublicApi uses the Maxio Advanced Billing plugin’s bundled .NET SDK. Install the plugin and set
+`MaxioSdkRoot` to its `sdk/dotnet` directory if it sits outside the default Codex plugin cache.
+Build with the .NET 10 SDK. The application targets .NET 8.
+
+In PowerShell, load your sandbox settings into the PublicApi user-secrets store.
+
+```powershell
+@{
+    'Maxio:ApiKey' = $env:MAXIO_API_KEY
+    'Maxio:Subdomain' = $env:MAXIO_SITE_SUBDOMAIN
+    'Maxio:ProductFamilyHandle' = $env:MAXIO_DEFAULT_PRODUCT_FAMILY
+} | ConvertTo-Json -Compress | dotnet user-secrets set --project src/PublicApi
+
+$env:UseOnlyInMemoryDatabase = 'true'
+$env:DOTNET_ROLL_FORWARD = 'Major'
+dotnet run --project src/PublicApi --launch-profile PublicApi
+```
+
+`MAXIO_ENVIRONMENT` selects US or EU hosting and defaults to US. Set the optional `Maxio:BaseUrl`
+to address a specific API base URL. Restart PublicApi after changing credentials or site settings.
+
+Open `/swagger` on the PublicApi HTTPS address printed at startup. Send `POST /api/authenticate`
+with your shopper username and password, then authorize Swagger with `Bearer <token>`.
+
+1. Call `GET /api/subscription-plans` and copy a plan’s handle.
+2. Call `POST /api/subscriptions` with `{"planHandle":"<handle>"}`. New enrollments return
+   `201` with the Maxio subscription ID, plan, recurring price, currency, state, and next billing date.
+3. Send the same request again to receive `200` and the same subscription ID. A concurrent request
+   can receive `503` while confirmation is pending. Retry the request to look up the provider outcome.
+4. Call `GET /api/my-subscriptions` with the same token to read the account’s subscriptions from Maxio.
+
+Enrollment uses Maxio remittance billing so it can create recurring invoices without collecting card
+details. Each Identity account can enroll once per plan. The Identity database records write claims
+to prevent duplicate sends. The in-memory configuration recreates Identity accounts and write claims
+when the host restarts. Use the existing SQL Server Identity store for durable accounts and claims.
+
+When billing is configured outside Development, set a private `Jwt:SigningKey` of at least 32 bytes
+through deployment configuration. Use the same setting in Web if it issues tokens for the Blazor admin.
+Configure deployment accounts before connecting to a live billing site.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
