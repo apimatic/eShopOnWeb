@@ -1,8 +1,10 @@
 ﻿using AutoMapper;
 using Microsoft.eShopWeb.ApplicationCore.Entities;
+using Microsoft.eShopWeb.ApplicationCore.Subscriptions;
 using Microsoft.eShopWeb.PublicApi.CatalogBrandEndpoints;
 using Microsoft.eShopWeb.PublicApi.CatalogItemEndpoints;
 using Microsoft.eShopWeb.PublicApi.CatalogTypeEndpoints;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 
 namespace Microsoft.eShopWeb.PublicApi;
 
@@ -11,6 +13,10 @@ public class MappingProfile : Profile
     public MappingProfile()
     {
         CreateMap<CatalogItem, CatalogItemDto>();
+        CreateMap<SubscriptionPlan, SubscriptionPlanDto>()
+            .ForMember(dto => dto.Price, options => options.MapFrom(src => src.PriceInCents / 100m));
+        CreateMap<CustomerSubscription, SubscriptionDto>()
+            .ForMember(dto => dto.Price, options => options.MapFrom(src => src.PriceInCents / 100m));
         CreateMap<CatalogType, CatalogTypeDto>()
             .ForMember(dto => dto.Name, options => options.MapFrom(src => src.Type));
         CreateMap<CatalogBrand, CatalogBrandDto>()

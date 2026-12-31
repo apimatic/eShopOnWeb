@@ -11,6 +11,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\UnitTests\Builders\FakeBillingGateway.cs" Link="SubscriptionEndpoints\FakeBillingGateway.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Include="appsettings.test.json">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
