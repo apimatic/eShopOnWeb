@@ -164,6 +164,33 @@ You should be able to make requests to localhost:5106 for the Web project, and l
 
 You can also run the applications by using the instructions located in their `Dockerfile` file in the root of each project. Again, run these commands from the root of the solution (where the .sln file is located).
 
+## Subscription billing (Maxio Advanced Billing)
+
+`src/PublicApi` offers recurring subscriptions alongside the one-time checkout. Maxio is the system of record; nothing about subscriptions is stored locally. All three endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/subscription-plans` | The products of the configured Maxio product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribe the signed-in user. Returns `201` when created and `200` with `alreadySubscribed: true` when they already hold the plan |
+| `GET /api/my-subscriptions` | The signed-in user's subscriptions, including ended ones |
+
+Configure the `Maxio` section with user-secrets (Development) or environment variables such as `Maxio__ApiKey`. Never put the values in an appsettings file.
+
+```
+dotnet user-secrets set "Maxio:ApiKey" "<api key>" --project src/PublicApi
+dotnet user-secrets set "Maxio:Subdomain" "<site subdomain>" --project src/PublicApi
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<product family handle>" --project src/PublicApi
+```
+
+`Maxio:BaseUrl` is optional and replaces `https://<subdomain>.chargify.com`, for example for an EU-hosted site (`https://<subdomain>.ebilling.maxio.com`). Without a configuration the rest of the API works and these endpoints answer `503`.
+
+Behaviour to be aware of:
+
+- A user is linked to a Maxio customer whose `reference` is their user name in lower case.
+- No card is collected, so subscriptions are invoiced (`remittance`). Plans that require a payment method are listed with `requiresPaymentMethod: true` and refused with `422`.
+- A user can hold one live subscription per plan. Changing plan and cancelling are not offered; do them in Maxio.
+- State is read from Maxio on each request. There are no webhooks.
+
 ## Community Extensions
 
 We have some great contributions from the community, and while these aren't maintained by Microsoft we still want to highlight them.
