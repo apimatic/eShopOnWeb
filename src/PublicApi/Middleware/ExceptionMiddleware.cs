@@ -41,6 +41,30 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = (int)(billingException.Error switch
+            {
+                BillingError.PlanNotFound => HttpStatusCode.NotFound,
+                BillingError.PaymentMethodRequired or BillingError.Rejected => HttpStatusCode.UnprocessableEntity,
+                _ => HttpStatusCode.ServiceUnavailable
+            });
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
+        else if (exception is BadHttpRequestException badRequestException)
+        {
+            // Malformed request bodies: the caller's mistake, not a server error.
+            context.Response.StatusCode = badRequestException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "The request could not be read. Check that the body is valid JSON."
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
