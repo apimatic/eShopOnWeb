@@ -32,23 +32,22 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        context.Response.StatusCode = exception switch
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
+            DuplicateException => (int)HttpStatusCode.Conflict,
+            PlanNotFoundException => (int)HttpStatusCode.BadRequest,
+            BillingRejectedException => (int)HttpStatusCode.UnprocessableEntity,
+            BillingUnavailableException => (int)HttpStatusCode.ServiceUnavailable,
+            BillingOutcomeUnknownException => (int)HttpStatusCode.ServiceUnavailable,
+            // Unreadable request bodies and the like carry their own status.
+            BadHttpRequestException badRequest => badRequest.StatusCode,
+            _ => (int)HttpStatusCode.InternalServerError
+        };
+
+        await context.Response.WriteAsync(new ErrorDetails()
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
-        }
+            StatusCode = context.Response.StatusCode,
+            Message = exception.Message
+        }.ToString());
     }
 }
