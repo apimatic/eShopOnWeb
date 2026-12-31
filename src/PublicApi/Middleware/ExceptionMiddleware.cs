@@ -32,7 +32,16 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (KnownStatusCode(exception) is HttpStatusCode knownStatus)
+        {
+            context.Response.StatusCode = (int)knownStatus;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = exception.Message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -51,4 +60,16 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static HttpStatusCode? KnownStatusCode(Exception exception) => exception switch
+    {
+        // Minimal APIs throw this for unreadable requests when running in Development.
+        BadHttpRequestException badRequest => (HttpStatusCode)badRequest.StatusCode,
+        PlanNotFoundException => HttpStatusCode.NotFound,
+        BillingRejectedException => HttpStatusCode.UnprocessableEntity,
+        BillingUnavailableException => HttpStatusCode.BadGateway,
+        BillingNotConfiguredException => HttpStatusCode.ServiceUnavailable,
+        SubscriberNotFoundException => HttpStatusCode.Unauthorized,
+        _ => null
+    };
 }
