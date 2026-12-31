@@ -143,6 +143,39 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+### Configuring subscription billing (Maxio Advanced Billing)
+
+The PublicApi project offers recurring subscriptions next to the regular checkout, with [Maxio Advanced Billing](https://developers.maxio.com) as the system of record. All endpoints require a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+|--|--|
+| `GET /api/subscription-plans` | The products of the configured product family |
+| `POST /api/subscriptions` | Subscribes the caller; body `{ "planHandle": "..." }`. Answers 201, or 200 with the existing subscription if there is one |
+| `GET /api/my-subscriptions` | The caller's subscriptions, including ended ones |
+
+| Setting | Meaning |
+|--|--|
+| `Maxio:ApiKey` | API key of the Maxio site (secret) |
+| `Maxio:Subdomain` | Subdomain of the Maxio site |
+| `Maxio:ProductFamilyHandle` | API handle of the product family containing the plans |
+| `Maxio:BaseUrl` | Optional. Used as is instead of `https://{subdomain}.chargify.com`; required for EU sites (`https://{subdomain}.ebilling.maxio.com`) |
+
+Never put the API key in a file of the repository. For development, use user-secrets:
+
+```powershell
+dotnet user-secrets set "Maxio:ApiKey" $env:MAXIO_API_KEY --project src/PublicApi
+dotnet user-secrets set "Maxio:Subdomain" $env:MAXIO_SITE_SUBDOMAIN --project src/PublicApi
+dotnet user-secrets set "Maxio:ProductFamilyHandle" $env:MAXIO_DEFAULT_PRODUCT_FAMILY --project src/PublicApi
+```
+
+User-secrets are only read in the Development environment; elsewhere use environment variables (`Maxio__ApiKey`, ...) or a vault. Without these settings the rest of the API works and the billing endpoints answer 503.
+
+Good to know:
+
+- No card is captured, so subscriptions use Maxio's `remittance` collection method: Maxio invoices the shopper. Plans configured to require a payment method are listed with `requiresPaymentMethod: true` but cannot be subscribed to.
+- Nothing is stored locally. The Maxio customer has the reference `eshoponweb:{user name}` and a subscription `eshoponweb:{customer id}:{plan handle}:{n}`. Maxio enforces their uniqueness, which is what makes subscribing idempotent across retries, restarts and instances.
+- A shopper can hold subscriptions to different plans, but only one per plan that has not ended.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
