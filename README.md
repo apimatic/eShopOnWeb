@@ -143,6 +143,34 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Subscription billing (Maxio Advanced Billing)
+
+The PublicApi project offers recurring subscriptions next to the regular cart and checkout. All endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/subscription-plans` | Lists the products of the configured Maxio product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribes the caller. `201` when created, `200` with `alreadySubscribed: true` when the caller already has that plan |
+| `GET /api/my-subscriptions` | Lists the caller's subscriptions, including ended ones |
+
+Configure it with these settings, for example through user secrets (`dotnet user-secrets set "Maxio:ApiKey" "..." --project src/PublicApi`) or environment variables (`Maxio__ApiKey`):
+
+| Setting | Meaning |
+|---|---|
+| `Maxio:ApiKey` | API key of the site. Never commit it |
+| `Maxio:Subdomain` | Subdomain of the site |
+| `Maxio:ProductFamilyHandle` | Product family whose products are offered as plans |
+| `Maxio:BaseUrl` | Optional. Used instead of `https://{subdomain}.chargify.com`, e.g. `https://{subdomain}.ebilling.maxio.com` for sites hosted in the EU |
+
+Without these settings only the endpoints above are affected; they answer `503`.
+
+Good to know:
+
+- Maxio is the only place customers and subscriptions are stored. They are linked to users by unique Maxio references derived from the user name (`eshoponweb:user:{user name}` and `eshoponweb:user:{user name}:{plan}:{n}`), which is also what prevents duplicates.
+- A user can hold several different plans at once, but each plan only once.
+- Subscriptions are billed by invoice (`remittance`), as no payment methods are collected. Plans that require one are listed with `requiresPaymentMethod: true` and cannot be subscribed to.
+- The API contract the integration is built against is in the [maxio-spec](maxio-spec) folder.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
