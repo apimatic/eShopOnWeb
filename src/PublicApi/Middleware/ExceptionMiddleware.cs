@@ -22,6 +22,10 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            // The caller has gone; there is nobody to answer.
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        
@@ -41,6 +45,28 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is BillingException billingException)
+        {
+            context.Response.StatusCode = (int)StatusFor(billingException.Failure);
+            if (billingException.Failure == BillingFailure.Unavailable)
+            {
+                context.Response.Headers.RetryAfter = "10";
+            }
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billingException.Message
+            }.ToString());
+        }
+        else if (exception is BadHttpRequestException badRequestException)
+        {
+            context.Response.StatusCode = badRequestException.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = "The request could not be read."
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -51,4 +77,14 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static HttpStatusCode StatusFor(BillingFailure failure) => failure switch
+    {
+        BillingFailure.InvalidRequest => HttpStatusCode.BadRequest,
+        BillingFailure.PlanNotFound => HttpStatusCode.NotFound,
+        BillingFailure.Rejected => HttpStatusCode.UnprocessableEntity,
+        BillingFailure.Unavailable => HttpStatusCode.ServiceUnavailable,
+        // Never the provider's own 401/403: those are about our credentials, not the caller's.
+        _ => HttpStatusCode.BadGateway
+    };
 }

@@ -143,6 +143,29 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Subscription billing (Maxio Advanced Billing)
+
+The PublicApi project offers recurring subscriptions next to the one-time checkout. All three endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | The plans of the configured Maxio product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribe. `201` created, `200` already subscribed, `202` still being confirmed |
+| `GET /api/my-subscriptions` | The caller's subscriptions, read live from Maxio |
+
+PublicApi does not start until these settings are present. Keep the key in user-secrets or a secret store, never in `appsettings.json`:
+
+| Key | Value |
+| --- | --- |
+| `Maxio:ApiKey` | API key of the Maxio site |
+| `Maxio:Subdomain` | The site, as in `https://{subdomain}.chargify.com` |
+| `Maxio:ProductFamilyHandle` | The product family whose products are offered as plans |
+| `Maxio:BaseUrl` | Optional. Used as the API base address instead of the subdomain, for example for an EU site |
+
+Use a separate Maxio site per environment: customers are matched by user name, so two environments on one site share them.
+
+The Maxio SDK is not on NuGet. It ships as source in the `maxio-advanced-billing` plugin and needs the .NET 10 SDK to build. If the plugin is not next to this clone, set the `MaxioSdkProject` environment variable to its `sdk/dotnet/src/MaxioAdvancedBilling/MaxioAdvancedBilling.csproj`.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
