@@ -102,6 +102,32 @@ To use the sample with a persistent database, you will need to run its Entity Fr
 
 You can also run the samples in Docker (see below).
 
+### Configuring subscription billing (Maxio)
+
+The PublicApi project offers recurring subscriptions, with [Maxio Advanced Billing](https://developers.maxio.com) as the billing system of record. Everything but these endpoints works without configuring it; they answer `503` until it is.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | The plans on offer, i.e. the products of the configured product family |
+| `POST /api/subscriptions` | Subscribe the caller: `{ "planHandle": "..." }`. `201` when created, `200` when already subscribed |
+| `GET /api/my-subscriptions` | The caller's subscriptions |
+
+All three require a bearer token from `POST /api/authenticate`. Settings are read from the `Maxio` configuration section. The API key is a secret, so keep it out of `appsettings*.json`; for local development use user-secrets:
+
+```
+cd src/PublicApi
+dotnet user-secrets set "Maxio:ApiKey" "<api key>"
+dotnet user-secrets set "Maxio:Subdomain" "<site subdomain>"
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<product family handle>"
+```
+
+User-secrets are loaded in the Development environment only. Elsewhere use environment variables (`Maxio__ApiKey`, ...) or a vault. `Maxio:BaseUrl` is optional and replaces the default `https://{subdomain}.chargify.com`; sites hosted in the EU need it (`https://{subdomain}.ebilling.maxio.com`).
+
+Things to know:
+
+- **Idempotency.** Customers and subscriptions are created with a `reference` derived from the user name, which Maxio keeps unique. Double-clicks, retries and concurrent requests therefore end up with one customer and one running subscription per plan. Subscribing to a *different* plan creates a second subscription; there is no plan switching.
+- **Payment.** No card is captured. Subscriptions use Maxio's `remittance` collection, meaning that Maxio issues invoices instead of charging a card. Plans that require a payment method are listed with `requiresPaymentMethod: true` and can't be subscribed to (`422`).
+
 ### Configuring the sample to use SQL Server
 
 1. By default, the project uses a real database. If you want an in memory database, you can add in the `appsettings.json` file in the Web folder
