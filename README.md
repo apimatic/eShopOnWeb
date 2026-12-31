@@ -143,6 +143,38 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Subscription billing (Maxio)
+
+The PublicApi project can sell recurring plans, with [Maxio Advanced Billing](https://developers.maxio.com) as the billing system of record. This is separate from the basket and checkout. All endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | Lists the products of the configured product family. |
+| `POST /api/subscriptions` | Subscribes the caller: `{"planHandle":"..."}`. Returns 201, or 200 if the caller already has the plan. |
+| `GET /api/my-subscriptions` | Lists the caller's subscriptions, including ended ones. |
+
+### Configuration
+
+| Key | Value |
+| --- | --- |
+| `Maxio:ApiKey` | API key of the Maxio site. Keep it in user secrets or a vault, never in `appsettings.json`. |
+| `Maxio:Subdomain` | The `{subdomain}` in `https://{subdomain}.chargify.com`. |
+| `Maxio:ProductFamilyHandle` | Handle of the product family to offer. |
+| `Maxio:BaseUrl` | Optional. Replaces the address derived from the subdomain, for example `https://{subdomain}.ebilling.maxio.com` for a site hosted in the EU. |
+
+```
+dotnet user-secrets set "Maxio:ApiKey" "<key>" --project src/PublicApi
+```
+
+User secrets are only read in the Development environment. Without valid settings the subscription endpoints return 503 and the rest of the API works as usual.
+
+### Good to know
+
+- **No duplicates.** Customers and subscriptions are created under references computed from the user name and plan. Maxio refuses to use a reference twice, so repeated or concurrent requests cannot create duplicates, and no mapping needs to be stored locally.
+- **Same user name, same customer.** Environments that share a Maxio site also share the billing customer of a given user name. Use a separate site per environment.
+- **One subscription per plan.** A shopper can hold several different plans at once. Switching plans and cancelling are not part of this API.
+- **Shoppers are invoiced.** Subscriptions use the `remittance` collection method, because cards are not collected. Plans that require a payment method are listed with `requiresPaymentMethod` and refused with 422.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.

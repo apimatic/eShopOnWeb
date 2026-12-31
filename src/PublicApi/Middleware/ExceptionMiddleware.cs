@@ -41,6 +41,15 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (GetBillingOrRequestError(exception) is { } error)
+        {
+            context.Response.StatusCode = (int)error.StatusCode;
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = error.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
@@ -51,4 +60,15 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static (HttpStatusCode StatusCode, string Message)? GetBillingOrRequestError(Exception exception) => exception switch
+    {
+        SubscriptionPlanNotFoundException => (HttpStatusCode.NotFound, exception.Message),
+        BillingRejectedException => (HttpStatusCode.UnprocessableEntity, exception.Message),
+        // The details are for the logs, not for the caller. Subscribing is idempotent, so trying again is safe.
+        BillingUnavailableException => (HttpStatusCode.ServiceUnavailable, "Subscription billing is temporarily unavailable. Please try again later."),
+        // Raised by endpoints for invalid input and, in Development, by the framework for malformed bodies.
+        BadHttpRequestException badRequest => ((HttpStatusCode)badRequest.StatusCode, badRequest.Message),
+        _ => null
+    };
 }
