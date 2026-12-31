@@ -7,6 +7,9 @@ namespace Microsoft.eShopWeb.Infrastructure.Identity;
 
 public class AppIdentityDbContextSeed
 {
+    public const string DemoUserName = "demouser@microsoft.com";
+    public const string DemoAdminName = "admin@microsoft.com";
+
     public static async Task SeedAsync(AppIdentityDbContext identityDbContext, UserManager<ApplicationUser> userManager, RoleManager<IdentityRole> roleManager)
     {
 
@@ -15,18 +18,38 @@ public class AppIdentityDbContextSeed
             identityDbContext.Database.Migrate();
         }
 
-        await roleManager.CreateAsync(new IdentityRole(BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS));
-
-        var defaultUser = new ApplicationUser { UserName = "demouser@microsoft.com", Email = "demouser@microsoft.com" };
-        await userManager.CreateAsync(defaultUser, AuthorizationConstants.DEFAULT_PASSWORD);
-
-        string adminUserName = "admin@microsoft.com";
-        var adminUser = new ApplicationUser { UserName = adminUserName, Email = adminUserName };
-        await userManager.CreateAsync(adminUser, AuthorizationConstants.DEFAULT_PASSWORD);
-        adminUser = await userManager.FindByNameAsync(adminUserName);
-        if (adminUser != null)
+        var adminRole = BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS;
+        if (!await roleManager.RoleExistsAsync(adminRole))
         {
-            await userManager.AddToRoleAsync(adminUser, BlazorShared.Authorization.Constants.Roles.ADMINISTRATORS);
+            await roleManager.CreateAsync(new IdentityRole(adminRole));
         }
+
+        // Keep sandbox references for the built-in accounts stable across demo runs.
+        var useStableIds = identityDbContext.Database.IsInMemory();
+        await FindOrCreateUserAsync(userManager, DemoUserName, useStableIds ? "eshop-demo-shopper" : null);
+        var adminUser = await FindOrCreateUserAsync(userManager, DemoAdminName, useStableIds ? "eshop-demo-admin" : null);
+        if (adminUser != null && !await userManager.IsInRoleAsync(adminUser, adminRole))
+        {
+            await userManager.AddToRoleAsync(adminUser, adminRole);
+        }
+    }
+
+    private static async Task<ApplicationUser?> FindOrCreateUserAsync(UserManager<ApplicationUser> userManager,
+        string userName, string? stableId)
+    {
+        var existing = await userManager.FindByNameAsync(userName);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var user = new ApplicationUser { UserName = userName, Email = userName };
+        if (stableId is not null)
+        {
+            user.Id = stableId;
+        }
+
+        var result = await userManager.CreateAsync(user, AuthorizationConstants.DEFAULT_PASSWORD);
+        return result.Succeeded ? user : await userManager.FindByNameAsync(userName);
     }
 }
