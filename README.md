@@ -143,6 +143,32 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Subscription billing (Maxio Advanced Billing)
+
+PublicApi offers recurring subscriptions alongside the one-time checkout. Maxio is the system of record; nothing about subscriptions is stored locally.
+
+| Endpoint (all need a bearer token) | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | Products of the configured Maxio product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribe the caller: `201` when created, `200` when already subscribed |
+| `GET /api/my-subscriptions` | The caller's subscriptions, with state and next billing date |
+
+Settings are read from the `Maxio` configuration section. Keep the key out of `appsettings*.json`; for local development use user-secrets:
+
+```
+dotnet user-secrets set "Maxio:ApiKey" "<api key>" --project src/PublicApi
+dotnet user-secrets set "Maxio:Subdomain" "<site subdomain>" --project src/PublicApi
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<product family handle>" --project src/PublicApi
+```
+
+Elsewhere, use environment variables such as `Maxio__ApiKey`, or a secret store. `Maxio:BaseUrl` optionally replaces the address derived from the subdomain (`https://<subdomain>.chargify.com`, the US environment); set it for a site hosted elsewhere.
+
+Behaviour worth knowing:
+
+* No card is captured. Subscriptions are created with invoice (`remittance`) collection, and plans marked "payment method required" are refused.
+* The Maxio customer reference is the lower-cased user name, so it survives restarts of the in-memory database.
+* A user holds at most one unended subscription per plan. Unique Maxio references enforce this across application instances.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
