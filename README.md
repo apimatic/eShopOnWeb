@@ -44,6 +44,43 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (Maxio Advanced Billing)
+
+The PublicApi offers recurring subscriptions alongside the one-time cart/checkout flow, with Maxio as the billing system of record. All three endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/subscription-plans` | Plans in the configured product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribe the signed-in user. `201` when created, `200` when they already hold the plan |
+| `GET /api/my-subscriptions` | The signed-in user's subscriptions, newest first |
+
+### Configuration
+
+Keep the values out of the repository, for example in user-secrets:
+
+```powershell
+dotnet user-secrets set "Maxio:ApiKey" $env:MAXIO_API_KEY --project src/PublicApi
+dotnet user-secrets set "Maxio:Subdomain" $env:MAXIO_SITE_SUBDOMAIN --project src/PublicApi
+dotnet user-secrets set "Maxio:ProductFamilyHandle" $env:MAXIO_DEFAULT_PRODUCT_FAMILY --project src/PublicApi
+```
+
+| Key | Meaning |
+|---|---|
+| `Maxio:ApiKey` | API key (required) |
+| `Maxio:Subdomain` | Site subdomain; the API address is `https://{subdomain}.chargify.com` |
+| `Maxio:ProductFamilyHandle` | Product family whose products are offered as plans (required) |
+| `Maxio:BaseUrl` | Optional. Used verbatim as the API base address instead of the subdomain |
+| `Maxio:PaymentCollectionMethod` | Optional, default `remittance` (invoice billing). No card is captured, so `automatic` would be rejected by Maxio |
+| `Maxio:TimeoutSeconds` | Optional, default `30` |
+
+Without these settings the rest of the API works normally and the subscription endpoints answer `503`.
+
+### How it behaves
+
+* A user maps to one Maxio customer through the customer `reference` (the lower-cased user name). Nothing is stored locally, so the mapping survives restarts, including with the in-memory database.
+* Repeated or concurrent subscribe requests do not create duplicates: a per-user lock serialises them in one instance, and each signup carries a unique subscription `reference` (`{user}:{plan}:{n}`) that Maxio accepts only once, which also covers multiple instances.
+* A user can hold different plans at the same time. Changing and cancelling plans are not part of this API.
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
