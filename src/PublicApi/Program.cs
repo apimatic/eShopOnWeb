@@ -1,8 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Net.Http;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using MaxioAdvancedBilling;
+using MaxioAdvancedBilling.Core.Authentication.Basic;
+using MaxioAdvancedBilling.Core.Configuration;
+using MaxioAdvancedBilling.Servers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
@@ -18,6 +23,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -84,6 +90,61 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Configuration.AddEnvironmentVariables();
+
+builder.Services
+    .AddOptions<Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettings>()
+    .Bind(builder.Configuration.GetSection("Maxio"))
+    .Validate(settings => settings.IsValid,
+        "Maxio:ApiKey, Maxio:Subdomain, and Maxio:ProductFamilyHandle are required; Maxio:BaseUrl must not be blank when set.")
+    .ValidateOnStart();
+
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+{
+    var settings = builder.Configuration.GetSection("Maxio")
+        .Get<Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettings>()
+        ?? new Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettings();
+
+    options.BasicAuth = new BasicAuthCredentials
+    {
+        Username = settings.ApiKey,
+        Password = "x"
+    };
+
+    var environment = Environment.GetEnvironmentVariable("MAXIO_ENVIRONMENT");
+    var isEu = environment?.Contains("eu", StringComparison.OrdinalIgnoreCase) == true;
+    options.Environment = isEu ? ServerEnvironment.Eu : ServerEnvironment.Us;
+
+    if (isEu)
+    {
+        options.Server.Production.Eu.Site = settings.Subdomain;
+        if (settings.BaseUrl is not null)
+        {
+            options.Server.Production.Eu.BaseUrl = settings.BaseUrl;
+        }
+    }
+    else
+    {
+        options.Server.Production.Us.Site = settings.Subdomain;
+        if (settings.BaseUrl is not null)
+        {
+            options.Server.Production.Us.BaseUrl = settings.BaseUrl;
+        }
+    }
+
+    options.Timeout = TimeSpan.FromSeconds(8);
+    options.Logging = options.Logging with
+    {
+        LogRequestHeaders = false,
+        LogResponseHeaders = false,
+        LogRequestBody = false
+    };
+})
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+});
+
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Subscriptions.SubscriptionBillingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
