@@ -143,6 +143,36 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+### Configuring subscription billing
+
+The PublicApi project sells recurring subscriptions next to the one-time checkout, with [Maxio Advanced Billing](https://www.maxio.com/) as the billing system of record. Without the settings below the subscription endpoints answer `503`; everything else keeps working.
+
+| Setting | Required | Description |
+|---------|----------|-------------|
+| `Maxio:ApiKey` | yes | API key of the Maxio site. This is a secret; never add it to `appsettings.json`. |
+| `Maxio:Subdomain` | unless `BaseUrl` is set | Subdomain of the site; the API address becomes `https://{subdomain}.chargify.com`. |
+| `Maxio:ProductFamilyHandle` | yes | Handle of the product family whose products are the plans on offer. |
+| `Maxio:BaseUrl` | no | API address to use as is instead, e.g. `https://{subdomain}.ebilling.maxio.com` for a site hosted in the EU. |
+
+For development, keep them in user-secrets; elsewhere use environment variables such as `Maxio__ApiKey`:
+
+```
+cd src/PublicApi
+dotnet user-secrets set "Maxio:ApiKey" "<api key>"
+dotnet user-secrets set "Maxio:Subdomain" "<subdomain>"
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<handle>"
+```
+
+All endpoints need a bearer token from `POST /api/authenticate`:
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /api/subscription-plans` | Lists the plans on offer. |
+| `POST /api/subscriptions` | Subscribes the caller to a plan: `{ "planHandle": "..." }`. Answers `201` for a new subscription, or `200` with the existing one if the caller already has it. |
+| `GET /api/my-subscriptions` | Lists the caller's subscriptions. |
+
+Nothing about subscriptions is stored locally. Customers and subscriptions carry a reference derived from the user name (`eshopweb:...`), which Maxio keeps unique; that is what makes subscribing safe to repeat. Subscriptions are billed by invoice (`remittance`), since no payment method is collected. Plans that require one are listed with `requiresPaymentMethod` and cannot be subscribed to here.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
