@@ -4,16 +4,19 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly ILogger<ExceptionMiddleware> _logger;
 
-    public ExceptionMiddleware(RequestDelegate next)
+    public ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
     {
         _next = next;
+        _logger = logger;
     }
 
     public async Task InvokeAsync(HttpContext httpContext)
@@ -32,23 +35,34 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        var (statusCode, message) = exception switch
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
+            // Unreadable request bodies; thrown rather than answered directly in Development.
+            BadHttpRequestException badRequest => ((HttpStatusCode)badRequest.StatusCode, badRequest.Message),
+            DuplicateException => (HttpStatusCode.Conflict, exception.Message),
+            SubscriptionPlanNotFoundException => (HttpStatusCode.NotFound, exception.Message),
+            BillingRejectedException => (HttpStatusCode.UnprocessableEntity, exception.Message),
+            PaymentMethodRequiredException => (HttpStatusCode.UnprocessableEntity, exception.Message),
+            BillingUnavailableException => (HttpStatusCode.ServiceUnavailable, exception.Message),
+            // The detail names settings and credentials, so it goes to the log, not to the caller.
+            BillingConfigurationException => (HttpStatusCode.ServiceUnavailable, "Subscription billing is not available."),
+            _ => (HttpStatusCode.InternalServerError, exception.Message)
+        };
+
+        if (exception is BillingConfigurationException)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
+            _logger.LogError("Subscription billing is misconfigured: {Message}", exception.Message);
         }
+        if (exception is BillingUnavailableException { RetryAfter: { } retryAfter })
+        {
+            context.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+        }
+
+        context.Response.StatusCode = (int)statusCode;
+        await context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = message
+        }.ToString());
     }
 }
