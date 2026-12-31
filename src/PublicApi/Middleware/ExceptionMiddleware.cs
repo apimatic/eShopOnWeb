@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
@@ -32,23 +33,28 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        var (status, retryAfterSeconds) = exception switch
         {
-            context.Response.StatusCode = (int)HttpStatusCode.Conflict;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = duplicationException.Message
-            }.ToString());
-        }
-        else
+            DuplicateException => (HttpStatusCode.Conflict, 0),
+            SubscriptionPendingException => (HttpStatusCode.Conflict, 5),
+            UnknownPlanException => (HttpStatusCode.BadRequest, 0),
+            BillingRejectedException => (HttpStatusCode.UnprocessableEntity, 0),
+            BillingUnavailableException => (HttpStatusCode.ServiceUnavailable, 10),
+            BillingException => (HttpStatusCode.BadGateway, 0),
+            BadHttpRequestException badRequest => ((HttpStatusCode)badRequest.StatusCode, 0),
+            _ => (HttpStatusCode.InternalServerError, 0)
+        };
+
+        context.Response.StatusCode = (int)status;
+        if (retryAfterSeconds > 0)
         {
-            context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-            await context.Response.WriteAsync(new ErrorDetails()
-            {
-                StatusCode = context.Response.StatusCode,
-                Message = exception.Message
-            }.ToString());
+            context.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
         }
+
+        await context.Response.WriteAsync(new ErrorDetails()
+        {
+            StatusCode = context.Response.StatusCode,
+            Message = exception.Message
+        }.ToString());
     }
 }

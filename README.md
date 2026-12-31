@@ -44,6 +44,29 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (Maxio)
+
+PublicApi offers recurring subscription plans, with Maxio Advanced Billing as the system of record. All three endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | Plans in the configured product family |
+| `POST /api/subscriptions` with `{"planHandle": "..."}` | Subscribe the signed-in user (`201`; `200` if already subscribed) |
+| `GET /api/my-subscriptions` | The signed-in user's subscriptions |
+
+PublicApi **will not start** without these settings:
+
+| Key | Value |
+| --- | --- |
+| `Maxio:ApiKey` | Maxio API key |
+| `Maxio:Subdomain` | Maxio site subdomain |
+| `Maxio:ProductFamilyHandle` | Handle of the product family to offer |
+| `Maxio:BaseUrl` | Optional. Used as the API base address instead of the one derived from the subdomain (needed for non-US sites) |
+
+In development, store them with user-secrets (`dotnet user-secrets set "Maxio:ApiKey" "<value>" --project src/PublicApi`); elsewhere use environment variables such as `Maxio__ApiKey`. Never put them in `appsettings*.json`.
+
+The Maxio .NET SDK is referenced as a local project (see `src/PublicApi/PublicApi.csproj`), so building PublicApi on another machine, in CI or in Docker requires that SDK at the referenced path.
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
