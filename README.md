@@ -44,6 +44,40 @@ The goal for this sample is to demonstrate some of the principles and patterns d
 - Development Process for Azure-Hosted ASP.NET Core Apps
 - Azure Hosting Recommendations for ASP.NET Core Web Apps
 
+## Subscription billing (Maxio Advanced Billing)
+
+PublicApi offers recurring subscriptions alongside the one-time cart and checkout flow. Maxio is the system of record; nothing is stored locally. All three endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/subscription-plans` | Plans in the configured product family |
+| `POST /api/subscriptions` with `{"planHandle":"..."}` | Subscribe the caller. `201` when created, `200` with `alreadySubscribed: true` when already subscribed |
+| `GET /api/my-subscriptions` | The caller's subscriptions, with price, state and next billing date |
+
+### Configuration
+
+| Key | Meaning |
+| --- | --- |
+| `Maxio:ApiKey` | API key. Keep it in user-secrets or the environment (`Maxio__ApiKey`), never in a settings file |
+| `Maxio:Subdomain` | Site subdomain (US hosting: `https://{subdomain}.chargify.com`) |
+| `Maxio:ProductFamilyHandle` | Product family whose products are offered as plans |
+| `Maxio:BaseUrl` | Optional. Used as the API base address instead of the subdomain. EU sites: `https://{site}.ebilling.maxio.com` |
+
+```
+dotnet user-secrets set "Maxio:ApiKey" "<key>" --project src/PublicApi
+dotnet user-secrets set "Maxio:Subdomain" "<subdomain>" --project src/PublicApi
+dotnet user-secrets set "Maxio:ProductFamilyHandle" "<family-handle>" --project src/PublicApi
+```
+
+User-secrets are read only in the `Development` environment. Without these settings the rest of the API works and the subscription endpoints answer `503`.
+
+### Behavior
+
+- A shopper has at most one unended subscription per plan. Repeating a request returns it; after it is canceled or expires, subscribing again creates a new one. Subscriptions to different plans are independent (there is no upgrade or downgrade).
+- Duplicates are prevented by unique Maxio references derived from the user name, so this holds across restarts and multiple instances.
+- No payment details are captured. Subscriptions use `remittance` collection (Maxio issues an invoice), and plans that require a payment method are refused with `422`.
+- Metered usage, plan changes, cancellation and webhooks are not implemented.
+
 ## Running the sample using Azd template
 
 The store's home page should look like this:
