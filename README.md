@@ -143,6 +143,41 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Subscription billing (Maxio)
+
+The PublicApi project can sell recurring subscriptions, with [Maxio Advanced Billing](https://www.maxio.com/) as the billing system of record. This is independent of the basket and checkout. All endpoints need a bearer token from `POST /api/authenticate`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/subscription-plans` | Lists the plans in the configured Maxio product family |
+| `POST /api/subscriptions` with `{ "planHandle": "..." }` | Subscribes the caller. Returns `201` if a subscription was created, or `200` with the existing one if the caller already had that plan |
+| `GET /api/my-subscriptions` | Lists the caller's subscriptions, current ones first |
+
+Settings come from the `Maxio` configuration section. Without them the rest of the API still works, and these endpoints return `502`.
+
+| Key | Value |
+|---|---|
+| `Maxio:ApiKey` | Maxio API key. A secret: never put it in a file in this repository |
+| `Maxio:Subdomain` | Site subdomain, as in `https://{subdomain}.chargify.com` |
+| `Maxio:ProductFamilyHandle` | Handle of the product family whose products are offered as plans |
+| `Maxio:BaseUrl` | Optional. API base address to use instead of deriving it from the subdomain, e.g. for EU-hosted sites |
+
+For local development, store them with user-secrets:
+
+```
+dotnet user-secrets -p src/PublicApi set "Maxio:ApiKey" "<your API key>"
+dotnet user-secrets -p src/PublicApi set "Maxio:Subdomain" "<your subdomain>"
+dotnet user-secrets -p src/PublicApi set "Maxio:ProductFamilyHandle" "<your product family handle>"
+```
+
+Elsewhere, use environment variables (`Maxio__ApiKey` and so on) or another configuration provider.
+
+How it behaves:
+
+- **Nothing is stored locally.** Users are linked to Maxio through references derived from their user name (`eshop:{user}` for customers, `eshop:{user}:{plan}:{n}` for subscriptions). Maxio rejects duplicate references, which is what keeps double-clicks, retries and multiple app instances from creating duplicates. Changing the reference format would orphan existing customers.
+- **Subscriptions are billed by invoice** (Maxio's `remittance` collection method), because the shop does not capture cards. Plans that require a payment method are listed with `requiresPaymentMethod: true`, and subscribing to them returns `422`.
+- **A user can hold several different plans at once**, but only one current subscription to each.
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
