@@ -1,0 +1,39 @@
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Microsoft.eShopWeb.Infrastructure.Billing.Maxio;
+
+/// <summary>
+/// Maxio limits calls by concurrency rather than rate: at most 4 in flight per site.
+/// </summary>
+public class MaxioConcurrencyLimiter
+{
+    public const int MaxConcurrentCalls = 4;
+
+    public SemaphoreSlim Slots { get; } = new(MaxConcurrentCalls, MaxConcurrentCalls);
+}
+
+public class MaxioConcurrencyHandler : DelegatingHandler
+{
+    private readonly MaxioConcurrencyLimiter _limiter;
+
+    public MaxioConcurrencyHandler(MaxioConcurrencyLimiter limiter)
+    {
+        _limiter = limiter;
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        await _limiter.Slots.WaitAsync(cancellationToken);
+        try
+        {
+            return await base.SendAsync(request, cancellationToken);
+        }
+        finally
+        {
+            _limiter.Slots.Release();
+        }
+    }
+}
