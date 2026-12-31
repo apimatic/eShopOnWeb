@@ -36,6 +36,15 @@
     <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
   </ItemGroup>
 
+  <!-- The Maxio Advanced Billing SDK is not on NuGet: it is referenced as source where it is installed.
+       The default path is local to the machine it was set up on; override it with the MaxioSdkProject property. -->
+  <PropertyGroup>
+    <MaxioSdkProject Condition="'$(MaxioSdkProject)' == ''">$(MSBuildThisFileDirectory)..\..\..\marketplace\plugins\maxio-advanced-billing\sdk\dotnet\src\MaxioAdvancedBilling\MaxioAdvancedBilling.csproj</MaxioSdkProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MaxioSdkProject)" />
+  </ItemGroup>
+
 
 </Project>
 
