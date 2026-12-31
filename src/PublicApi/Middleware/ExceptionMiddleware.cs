@@ -32,7 +32,20 @@ public class ExceptionMiddleware
     {
         context.Response.ContentType = "application/json";
 
-        if (exception is DuplicateException duplicationException)
+        if (MapSubscriptionError(exception) is { } statusCode)
+        {
+            context.Response.StatusCode = (int)statusCode;
+            if (exception is BillingUnavailableException { RetryAfter: { } retryAfter })
+            {
+                context.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+            }
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = exception.Message
+            }.ToString());
+        }
+        else if (exception is DuplicateException duplicationException)
         {
             context.Response.StatusCode = (int)HttpStatusCode.Conflict;
             await context.Response.WriteAsync(new ErrorDetails()
@@ -51,4 +64,16 @@ public class ExceptionMiddleware
             }.ToString());
         }
     }
+
+    private static HttpStatusCode? MapSubscriptionError(Exception exception) => exception switch
+    {
+        SubscriptionPlanNotFoundException => HttpStatusCode.NotFound,
+        BillingValidationException => HttpStatusCode.UnprocessableEntity,
+        BillingUnavailableException => HttpStatusCode.ServiceUnavailable,
+        BillingConfigurationException => HttpStatusCode.ServiceUnavailable,
+        BillingException => HttpStatusCode.BadGateway,
+        // Malformed request bodies, which minimal APIs throw in Development.
+        BadHttpRequestException badRequest => (HttpStatusCode)badRequest.StatusCode,
+        _ => null
+    };
 }
