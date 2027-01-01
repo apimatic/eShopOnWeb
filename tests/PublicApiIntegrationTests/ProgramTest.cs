@@ -13,9 +13,16 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            return CreateHttpsClient(_application);
         }
     }
+
+    // A redirect from HTTP drops the bearer header when an HTTPS port is configured.
+    public static HttpClient CreateHttpsClient(WebApplicationFactory<Program> application) =>
+        application.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new System.Uri("https://localhost")
+        });
 
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
