@@ -14,16 +14,17 @@ namespace Microsoft.eShopWeb.Infrastructure.Identity;
 public class IdentityTokenClaimService : ITokenClaimsService
 {
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly byte[] _key;
 
-    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager)
+    public IdentityTokenClaimService(UserManager<ApplicationUser> userManager, TokenSigningKey key)
     {
         _userManager = userManager;
+        _key = key.Value;
     }
 
     public async Task<string> GetTokenAsync(string userName)
     {
         var tokenHandler = new JwtSecurityTokenHandler();
-        var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
         var user = await _userManager.FindByNameAsync(userName);
         if (user == null) throw new UserNotFoundException(userName);
         var roles = await _userManager.GetRolesAsync(user);
@@ -38,7 +39,7 @@ public class IdentityTokenClaimService : ITokenClaimsService
         {
             Subject = new ClaimsIdentity(claims.ToArray()),
             Expires = DateTime.UtcNow.AddDays(7),
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(_key), SecurityAlgorithms.HmacSha256Signature)
         };
         var token = tokenHandler.CreateToken(tokenDescriptor);
         return tokenHandler.WriteToken(token);

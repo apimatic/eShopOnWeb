@@ -46,6 +46,17 @@ namespace Microsoft.eShopWeb.Infrastructure.Identity.Migrations
                     b.ToTable("AspNetRoles");
                 });
 
+            modelBuilder.Entity("Microsoft.eShopWeb.Infrastructure.Identity.SubscriptionEnrollment", b =>
+                {
+                    b.Property<string>("Scope").HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<string>("UserId").HasMaxLength(128).HasColumnType("nvarchar(128)");
+                    b.Property<string>("ProductHandle").HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<string>("Reference").IsRequired().HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<string>("UniquenessToken").IsRequired().HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.HasKey("Scope", "UserId", "ProductHandle");
+                    b.ToTable("SubscriptionEnrollments");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
                 {
                     b.Property<int>("Id")
