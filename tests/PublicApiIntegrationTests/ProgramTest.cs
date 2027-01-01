@@ -8,12 +8,13 @@ namespace PublicApiIntegrationTests;
 public class ProgramTest
 {
     private static WebApplicationFactory<Program> _application = new();
+    public static System.IServiceProvider Services => _application.Services;
 
     public static HttpClient NewClient
     {
         get
         {
-            return _application.CreateClient();
+            return _application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new System.Uri("https://localhost") });
         }
     }
 
