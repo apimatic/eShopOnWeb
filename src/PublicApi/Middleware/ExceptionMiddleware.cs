@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.Infrastructure.Billing;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -16,11 +18,31 @@ public class ExceptionMiddleware
         _next = next;
     }
 
-    public async Task InvokeAsync(HttpContext httpContext)
+    public async Task InvokeAsync(HttpContext httpContext, ILogger<ExceptionMiddleware> logger)
     {
         try
         {
             await _next(httpContext);
+        }
+        catch (BadHttpRequestException ex)
+        {
+            await Results.Problem("Invalid request.", statusCode: ex.StatusCode).ExecuteAsync(httpContext);
+        }
+        catch (MaxioException ex)
+        {
+            var (status, message) = ex.Error switch
+            {
+                MaxioError.Configuration => (503, "Subscription billing is not configured."),
+                MaxioError.PlanUnavailable => (404, "This plan is unavailable."),
+                MaxioError.Conflict => (409, "Enrollment is unconfirmed. Check your subscriptions before retrying."),
+                MaxioError.Rejected => (422, "The billing provider rejected this request."),
+                MaxioError.RateLimited => (503, "Billing is busy. Please try again in a few minutes."),
+                MaxioError.Timeout => (504, "Billing timed out. Check your subscriptions before retrying."),
+                _ => (502, "Unable to confirm the response from billing.")
+            };
+            if (status >= 500) logger.LogWarning("Subscription billing failed with {Error}", ex.Error);
+            if (ex.Error == MaxioError.RateLimited) httpContext.Response.Headers.RetryAfter = "120";
+            await Results.Problem(message, statusCode: status).ExecuteAsync(httpContext);
         }
         catch (Exception ex)
         {
