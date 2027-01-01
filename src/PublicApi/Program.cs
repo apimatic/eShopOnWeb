@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +15,7 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,6 +52,35 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// Maxio subscription billing: settings come from the "Maxio:" section only; the host refuses to start without them.
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<MaxioSettings>, MaxioSettingsValidator>();
+builder.Services.AddOptions<MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(MaxioSettings.CONFIG_NAME))
+    .ValidateOnStart();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        // Built once, when the client is first resolved; a rotated key needs a restart.
+        var maxio = builder.Configuration.GetSection(MaxioSettings.CONFIG_NAME).Get<MaxioSettings>()!;
+        options.Environment = MaxioAdvancedBilling.Servers.ServerEnvironment.Us;
+        options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials
+        {
+            Username = maxio.ApiKey!,
+            Password = "x",
+        };
+        options.Server.Production.Us.Site = maxio.Subdomain!;
+        if (!string.IsNullOrWhiteSpace(maxio.BaseUrl))
+            options.Server.Production.Us.BaseUrl = maxio.BaseUrl;
+        options.Timeout = TimeSpan.FromSeconds(10);           // per attempt
+        options.Retry = new MaxioAdvancedBilling.Core.Configuration.RetryOptions { MaxRetries = 2 };
+        // Customer data flows through request bodies: never log them.
+        options.Logging = options.Logging with { LogRequestBody = false };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    });
+builder.Services.AddScoped<ISubscriptionBillingService, MaxioSubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
