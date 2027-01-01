@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -12,12 +14,15 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.Infrastructure.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using MinimalApi.Endpoint.Configurations.Extensions;
@@ -51,7 +56,32 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+builder.Services.Configure<MaxioOptions>(builder.Configuration.GetSection(MaxioOptions.SectionName));
+builder.Services.AddHttpClient<MaxioClient>((services, client) =>
+{
+    client.BaseAddress = services.GetRequiredService<IOptions<MaxioOptions>>().Value.GetBaseAddress();
+    client.Timeout = TimeSpan.FromSeconds(15);
+})
+.RedactLoggedHeaders(new[] { "Authorization" })
+.ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+{
+    AllowAutoRedirect = false,
+    UseCookies = false,
+    MaxConnectionsPerServer = 4
+});
+builder.Services.AddScoped<SubscriptionBillingService>();
+
+var configuredSigningKey = builder.Configuration["Authentication:JwtSigningKey"];
+var signingKeyBytes = string.IsNullOrWhiteSpace(configuredSigningKey)
+    ? RandomNumberGenerator.GetBytes(32) : Convert.FromBase64String(configuredSigningKey);
+if (signingKeyBytes.Length < 32)
+{
+    throw new InvalidOperationException("Authentication:JwtSigningKey requires at least 32 bytes encoded as base64.");
+}
+var publicApiKey = new SymmetricSecurityKey(signingKeyBytes) { KeyId = "public-api" };
+var legacyStorefrontKey = new SymmetricSecurityKey(Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY));
+builder.Services.AddSingleton(publicApiKey);
+
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -63,7 +93,18 @@ builder.Services.AddAuthentication(config =>
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKeys = new[] { publicApiKey, legacyStorefrontKey },
+        ValidateIssuer = false,
+        ValidateAudience = false
+    };
+})
+.AddJwtBearer(SubscriptionAuthentication.Scheme, config =>
+{
+    config.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = publicApiKey,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
         ValidateIssuer = false,
         ValidateAudience = false
     };
@@ -160,6 +201,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
