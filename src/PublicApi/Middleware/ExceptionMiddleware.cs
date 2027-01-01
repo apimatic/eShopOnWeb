@@ -41,6 +41,21 @@ public class ExceptionMiddleware
                 Message = duplicationException.Message
             }.ToString());
         }
+        else if (exception is Microsoft.eShopWeb.PublicApi.Subscriptions.SubscriptionException sx)
+        {
+            context.Response.StatusCode = sx.Failure switch
+            {
+                Microsoft.eShopWeb.PublicApi.Subscriptions.SubscriptionFailure.NotFound => (int)HttpStatusCode.NotFound,
+                Microsoft.eShopWeb.PublicApi.Subscriptions.SubscriptionFailure.InvalidPlan => (int)HttpStatusCode.BadRequest,
+                Microsoft.eShopWeb.PublicApi.Subscriptions.SubscriptionFailure.Refused => (int)HttpStatusCode.UnprocessableEntity,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = sx.Message
+            }.ToString());
+        }
         else
         {
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;

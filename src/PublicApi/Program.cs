@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using BlazorShared;
+using MaxioAdvancedBilling;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
@@ -50,6 +51,36 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+
+// --- Maxio subscription billing (settings bound from the "Maxio:" section, validated at startup) ---
+builder.Services.AddOptions<Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettings>()
+    .Bind(builder.Configuration.GetSection(Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettings.SectionName))
+    .ValidateOnStart();
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IValidateOptions<Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettings>,
+    Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettingsValidator>();
+builder.Services.AddMaxioAdvancedBillingClient(options =>
+    {
+        var s = builder.Configuration.GetSection(Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettings.SectionName)
+            .Get<Microsoft.eShopWeb.PublicApi.Subscriptions.MaxioSettings>() ?? new();
+        options.BasicAuth = new MaxioAdvancedBilling.Core.Authentication.Basic.BasicAuthCredentials
+        {
+            Username = s.ApiKey ?? string.Empty,
+            Password = "x" // Maxio: API key is the username, the password is the constant "x"
+        };
+        if (!string.IsNullOrWhiteSpace(s.Subdomain))
+            options.Server.Production.Us.Site = s.Subdomain;
+        if (!string.IsNullOrWhiteSpace(s.BaseUrl))
+            options.Server.Production.Us.BaseUrl = s.BaseUrl; // verbatim override
+        options.Timeout = TimeSpan.FromSeconds(s.AttemptTimeoutSeconds);
+        options.Logging = options.Logging with { LogRequestBody = false };
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    });
+builder.Services.AddSingleton<Microsoft.eShopWeb.PublicApi.Subscriptions.InFlight>();
+builder.Services.AddScoped<Microsoft.eShopWeb.PublicApi.Subscriptions.ISubscriptionService,
+    Microsoft.eShopWeb.PublicApi.Subscriptions.SubscriptionService>();
 
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
