@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
@@ -39,6 +39,24 @@ public class ExceptionMiddleware
             {
                 StatusCode = context.Response.StatusCode,
                 Message = duplicationException.Message
+            }.ToString());
+        }
+        else if (exception is BillingException billing)
+        {
+            context.Response.StatusCode = billing.Kind switch
+            {
+                BillingFailureKind.NotFound => (int)HttpStatusCode.NotFound,
+                BillingFailureKind.InvalidRequest => (int)HttpStatusCode.BadRequest,
+                BillingFailureKind.Rejected => (int)HttpStatusCode.UnprocessableEntity,
+                BillingFailureKind.Throttled => (int)HttpStatusCode.TooManyRequests,
+                BillingFailureKind.Unavailable => (int)HttpStatusCode.ServiceUnavailable,
+                _ => (int)HttpStatusCode.BadGateway
+            };
+            // BillingException messages are caller-safe by construction.
+            await context.Response.WriteAsync(new ErrorDetails()
+            {
+                StatusCode = context.Response.StatusCode,
+                Message = billing.Message
             }.ToString());
         }
         else
