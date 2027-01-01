@@ -13,9 +13,13 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            return CreateHttpsClient(_application);
         }
     }
+
+    // Following an HTTP redirect would strip the bearer token.
+    public static HttpClient CreateHttpsClient(WebApplicationFactory<Program> application) =>
+        application.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new System.Uri("https://localhost") });
 
     [AssemblyInitialize]
     public static void AssemblyInitialize(TestContext _)
