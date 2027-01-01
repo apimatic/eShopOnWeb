@@ -3,7 +3,9 @@ using System.Net;
 using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Billing;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
@@ -21,6 +23,18 @@ public class ExceptionMiddleware
         try
         {
             await _next(httpContext);
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+        }
+        catch (SubscriptionBillingException ex)
+        {
+            httpContext.Response.StatusCode = ex.StatusCode;
+            await httpContext.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Status = ex.StatusCode,
+                Title = ex.Message
+            }, options: null, contentType: "application/problem+json", cancellationToken: httpContext.RequestAborted);
         }
         catch (Exception ex)
         {
