@@ -4,16 +4,20 @@ using System.Threading.Tasks;
 using BlazorShared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.eShopWeb.ApplicationCore.Exceptions;
+using Microsoft.eShopWeb.PublicApi.Billing;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.eShopWeb.PublicApi.Middleware;
 
 public class ExceptionMiddleware
 {
     private readonly RequestDelegate _next;
+    private readonly ILogger<ExceptionMiddleware> _logger;
 
-    public ExceptionMiddleware(RequestDelegate next)
+    public ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
     {
         _next = next;
+        _logger = logger;
     }
 
     public async Task InvokeAsync(HttpContext httpContext)
@@ -21,6 +25,20 @@ public class ExceptionMiddleware
         try
         {
             await _next(httpContext);
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+        }
+        catch (MaxioException ex)
+        {
+            _logger.LogWarning("Billing request failed with HTTP {StatusCode}, upstream status {UpstreamStatusCode}. {Message}",
+                ex.StatusCode, ex.UpstreamStatusCode, ex.Message);
+            if (ex.RetryAfter is not null)
+            {
+                httpContext.Response.Headers.RetryAfter = ex.RetryAfter;
+            }
+
+            await Results.Problem(ex.Message, statusCode: ex.StatusCode).ExecuteAsync(httpContext);
         }
         catch (Exception ex)
         {
