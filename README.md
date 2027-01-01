@@ -102,6 +102,10 @@ To use the sample with a persistent database, you will need to run its Entity Fr
 
 You can also run the samples in Docker (see below).
 
+### Subscription billing in PublicApi
+
+See the [Maxio sandbox walkthrough](src/PublicApi/SubscriptionEndpoints/README.md) to list plans, subscribe with a shopper JWT, and verify recurring invoices and account isolation. The basket and order flows run independently.
+
 ### Configuring the sample to use SQL Server
 
 1. By default, the project uses a real database. If you want an in memory database, you can add in the `appsettings.json` file in the Web folder
