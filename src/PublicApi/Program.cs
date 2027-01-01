@@ -12,6 +12,7 @@ using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
 using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
+using Microsoft.eShopWeb.PublicApi.Maxio;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
 using Microsoft.Extensions.Configuration;
@@ -51,10 +52,48 @@ var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
 
+var maxioOptions = builder.Services.AddOptions<MaxioOptions>()
+    .Bind(builder.Configuration.GetSection(MaxioOptions.SectionName))
+    .Validate(options => !string.IsNullOrWhiteSpace(options.ApiKey), "Maxio:ApiKey is required.")
+    .Validate(options => !string.IsNullOrWhiteSpace(options.Subdomain), "Maxio:Subdomain is required.")
+    .Validate(options => !string.IsNullOrWhiteSpace(options.ProductFamilyHandle), "Maxio:ProductFamilyHandle is required.")
+    .Validate(options => string.IsNullOrWhiteSpace(options.BaseUrl) ||
+        Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseUri) &&
+        baseUri.Scheme == Uri.UriSchemeHttps &&
+        string.IsNullOrEmpty(baseUri.UserInfo) &&
+        string.IsNullOrEmpty(baseUri.Query) &&
+        string.IsNullOrEmpty(baseUri.Fragment),
+        "Maxio:BaseUrl must be an absolute HTTPS URL when supplied.");
+
+// Keep the one-time commerce API runnable when Maxio is not configured (for example, in existing API tests).
+// Fail fast in production and whenever a Maxio section is supplied.
+if (builder.Environment.IsProduction() || builder.Configuration.GetSection(MaxioOptions.SectionName).Exists())
+{
+    maxioOptions.ValidateOnStart();
+}
+
+builder.Services.AddHttpClient<MaxioBillingClient>((serviceProvider, client) =>
+{
+    var options = serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<MaxioOptions>>().Value;
+    var apiBaseUrl = string.IsNullOrWhiteSpace(options.BaseUrl)
+        ? $"https://{options.Subdomain}.chargify.com"
+        : options.BaseUrl;
+
+    client.BaseAddress = new Uri(apiBaseUrl!, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(30);
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    var basicCredentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{options.ApiKey}:X"));
+    client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", basicCredentials);
+});
+builder.Services.AddSingleton<SubscriptionEnrollmentLocks>();
+builder.Services.AddScoped<SubscriptionBillingService>();
+
 var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    config.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
 })
 .AddJwtBearer(config =>
 {
@@ -160,6 +199,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
