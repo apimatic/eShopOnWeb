@@ -13,7 +13,11 @@ public class ProgramTest
     {
         get
         {
-            return _application.CreateClient();
+            // Starting on HTTPS avoids losing bearer headers to an HTTP redirect.
+            return _application.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new System.Uri("https://localhost")
+            });
         }
     }
 

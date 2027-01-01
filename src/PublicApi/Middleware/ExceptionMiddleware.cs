@@ -22,6 +22,18 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (SubscriptionBillingException ex)
+        {
+            var (status, title) = ex.Failure switch
+            {
+                BillingFailure.PlanUnavailable => (404, "This plan is not available for subscription."),
+                BillingFailure.Rejected => (422, "Billing rejected the enrollment. Check your account and plan."),
+                BillingFailure.InProgress => (409, "Enrollment could not be confirmed. Check your subscriptions before retrying."),
+                BillingFailure.Unavailable => (503, "Billing is temporarily unavailable. Check your subscriptions before retrying."),
+                _ => (502, "Unexpected response from billing.")
+            };
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        
