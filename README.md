@@ -143,6 +143,34 @@ You can also run the samples in Docker (see below).
     dotnet ef migrations add InitialIdentityModel --context appidentitydbcontext -p ../Infrastructure/Infrastructure.csproj -s Web.csproj -o Identity/Migrations
     ```
 
+## Trying subscription billing in PublicApi
+
+1. Load your Maxio Advanced Billing sandbox configuration into the PublicApi user-secrets store from PowerShell.
+
+   ```powershell
+   @{
+       'Maxio:ApiKey' = $env:MAXIO_API_KEY
+       'Maxio:Subdomain' = $env:MAXIO_SITE_SUBDOMAIN
+       'Maxio:ProductFamilyHandle' = $env:MAXIO_DEFAULT_PRODUCT_FAMILY
+   } | ConvertTo-Json -Compress | dotnet user-secrets set --project src/PublicApi
+   ```
+
+   Set `Maxio:BaseUrl` only to use a different API base address. Otherwise PublicApi uses `https://<subdomain>.chargify.com/`. For billing outside Development, set `Jwt:SigningKey` through secure configuration to a private signing key of at least 32 bytes. Use the same key in Web if Web issues JWTs for this PublicApi.
+
+2. Enable the in-memory database and start the PublicApi launch profile. On a machine with only a newer runtime, set `DOTNET_ROLL_FORWARD=Major`.
+
+   ```powershell
+   $env:UseOnlyInMemoryDatabase = 'true'
+   dotnet dev-certs https --check --trust
+   dotnet run --project src/PublicApi --launch-profile PublicApi
+   ```
+
+3. Open `/swagger` on the PublicApi HTTPS address. Send `POST /api/authenticate` with `{"username":"demouser@microsoft.com","password":"Pass@word1"}` and authorize with `Bearer <token>` using the returned JWT.
+4. Send `GET /api/subscription-plans` and choose a returned handle. Send `POST /api/subscriptions` with `{"planHandle":"eshop-pro"}` for the seeded Pro plan. A `201` response includes the subscription ID, plan, recurring price in cents, currency, state, and next regular billing date.
+5. Repeat the same POST and expect `200` with the same ID. Send `GET /api/my-subscriptions` to see the current details from Maxio.
+
+The API offers card-free plans in the configured family and enrolls shoppers with Maxio's remittance collection method so renewals generate invoices. Each eShop identity and plan has a stable subscription reference. Repeating enrollment returns that subscription, including after an app restart when the Identity database is persistent. In-memory Identity recreates the demo user with a new ID on restart. [Maxio subscription signup](https://ahshaikh.mintlify.app/core-concepts/subscription-signup) · [Maxio duplicate prevention](https://ahshaikh.mintlify.app/about-the-api/duplicate-prevention)
+
 ## Running the sample in the dev container
 
 This project includes a `.devcontainer` folder with a [dev container configuration](https://containers.dev/), which lets you use a container as a full-featured dev environment.
