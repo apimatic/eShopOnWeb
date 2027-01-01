@@ -1,12 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Security.Cryptography;
 using BlazorShared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.eShopWeb;
-using Microsoft.eShopWeb.ApplicationCore.Constants;
 using Microsoft.eShopWeb.ApplicationCore.Interfaces;
 using Microsoft.eShopWeb.ApplicationCore.Services;
 using Microsoft.eShopWeb.Infrastructure.Data;
@@ -14,18 +13,26 @@ using Microsoft.eShopWeb.Infrastructure.Identity;
 using Microsoft.eShopWeb.Infrastructure.Logging;
 using Microsoft.eShopWeb.PublicApi;
 using Microsoft.eShopWeb.PublicApi.Middleware;
+using Microsoft.eShopWeb.PublicApi.SubscriptionEndpoints;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using MinimalApi.Endpoint;
 using MinimalApi.Endpoint.Configurations.Extensions;
 using MinimalApi.Endpoint.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddEndpoints();
+foreach (var type in typeof(Program).Assembly.GetTypes())
+{
+    if (type.IsClass && !type.IsAbstract && typeof(IEndpoint).IsAssignableFrom(type))
+    {
+        builder.Services.AddScoped(typeof(IEndpoint), type);
+    }
+}
 
 // Use to force loading of appsettings.json of test project
 builder.Configuration.AddConfigurationFile("appsettings.test.json");
@@ -50,24 +57,36 @@ builder.Services.Configure<BaseUrlConfiguration>(configSection);
 var baseUrlConfig = configSection.Get<BaseUrlConfiguration>();
 
 builder.Services.AddMemoryCache();
+builder.Services.AddMaxioSubscriptions(builder.Configuration);
 
-var key = Encoding.ASCII.GetBytes(AuthorizationConstants.JWT_SECRET_KEY);
+var configuredKey = IdentityTokenClaimService.GetConfiguredSigningKey(builder.Configuration);
+var signingKey = configuredKey ?? new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+builder.Services.AddSingleton(signingKey);
+
+// Existing catalog clients can still use reference-app tokens on an unconfigured host.
+var catalogKeys = configuredKey is null
+    ? new[] { signingKey, IdentityTokenClaimService.LegacySigningKey }
+    : new[] { signingKey };
 builder.Services.AddAuthentication(config =>
 {
     config.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
 })
-.AddJwtBearer(config =>
+.AddJwtBearer(config => ConfigureBearer(config, catalogKeys))
+.AddJwtBearer(SubscriptionsEndpoint.AuthenticationScheme, config => ConfigureBearer(config, new[] { signingKey }));
+
+static void ConfigureBearer(JwtBearerOptions config, SecurityKey[] keys)
 {
     config.RequireHttpsMetadata = false;
     config.SaveToken = true;
     config.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(key),
+        IssuerSigningKeys = keys,
         ValidateIssuer = false,
-        ValidateAudience = false
+        ValidateAudience = false,
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
     };
-});
+}
 
 const string CORS_POLICY = "CorsPolicy";
 builder.Services.AddCors(options =>
@@ -160,6 +179,7 @@ app.UseRouting();
 
 app.UseCors(CORS_POLICY);
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Enable middleware to serve generated Swagger as a JSON endpoint.
