@@ -22,6 +22,23 @@ public class ExceptionMiddleware
         {
             await _next(httpContext);
         }
+        catch (BillingException ex)
+        {
+            if (ex.Failure == BillingFailure.RateLimited)
+                httpContext.Response.Headers.RetryAfter = "180";
+
+            var (status, title) = ex.Failure switch
+            {
+                BillingFailure.InvalidPlan => (400, "This subscription plan is unavailable."),
+                BillingFailure.Rejected => (422, "Billing rejected enrollment. Check the plan and account details."),
+                BillingFailure.Pending => (409, "Enrollment is unconfirmed. Check your subscriptions before retrying."),
+                BillingFailure.RateLimited => (503, "Billing is busy. Retry in a few minutes."),
+                BillingFailure.Unavailable => (503, "Billing is temporarily unavailable."),
+                BillingFailure.Timeout => (504, "Billing timed out. Check your subscriptions before retrying."),
+                _ => (502, "Billing returned an unexpected response.")
+            };
+            await Results.Problem(statusCode: status, title: title).ExecuteAsync(httpContext);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(httpContext, ex);        
